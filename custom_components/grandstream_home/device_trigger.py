@@ -42,7 +42,7 @@ from .const import (
     DI_ACTIVE_LEVEL,
     DOMAIN,
 )
-from .utils import DeviceMatcher, DeviceTypeResolver, extract_mac_from_name
+from .utils import DeviceMatcher, DeviceTypeResolver, extract_mac_from_name, get_config_entry_ids_compat
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -362,7 +362,8 @@ def _get_expected_entry_id(hass: HomeAssistant, device_id: str) -> str | None:
 
     """
     device = DeviceMatcher(hass).get_device_by_id(device_id)
-    return device.config_entry_id if device else None
+    entry_ids = get_config_entry_ids_compat(device)
+    return entry_ids[0] if entry_ids else None
 
 
 def _validate_event_mac(

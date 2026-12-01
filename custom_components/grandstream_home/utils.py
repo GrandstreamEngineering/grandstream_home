@@ -45,6 +45,21 @@ def get_device_by_identifier_compat(
     return device_registry.async_get_device(identifiers={identifier})
 
 
+def get_config_entry_ids_compat(device: dr.DeviceEntry | None) -> list[str]:
+    """Return config entry ids linked to a device across HA versions.
+
+    HA 2026.8 deprecates DeviceEntry.config_entries in favor of the singular
+    config_entry_id; older supported versions only expose config_entries.
+    Reads the non-deprecated attribute first so both ranges work silently.
+    """
+    if device is None:
+        return []
+    entry_id = getattr(device, "config_entry_id", None)
+    if entry_id is not None:
+        return [entry_id]
+    return list(getattr(device, "config_entries", ()))
+
+
 def extract_mac_from_name(name: str | None) -> str | None:
     """Extract MAC address from device name.
 
@@ -213,8 +228,9 @@ def get_device_type(
     # Method 1: Get from hass.data (most reliable)
     # Check device_model first for GSC detection
     domain_data = hass.data.get(DOMAIN, {})
-    if getattr(device, "config_entries", None):
-        for entry_id in device.config_entries:
+    entry_ids = get_config_entry_ids_compat(device)
+    if entry_ids:
+        for entry_id in entry_ids:
             entry_data = domain_data.get(entry_id)
             if isinstance(entry_data, dict):
                 # Check device_model first (contains original model: GDS/GSC/GNS)
@@ -547,8 +563,9 @@ class DeviceTypeResolver:
 
         # Get from hass.data
         domain_data = self.hass.data.get(DOMAIN, {})
-        if getattr(device, "config_entries", None):
-            for entry_id in device.config_entries:
+        entry_ids = get_config_entry_ids_compat(device)
+        if entry_ids:
+            for entry_id in entry_ids:
                 entry_data = domain_data.get(entry_id)
                 if isinstance(entry_data, dict):
                     product_model = entry_data.get("product_model")
