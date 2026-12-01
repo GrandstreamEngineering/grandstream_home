@@ -187,7 +187,8 @@ GDS_TRIGGER_TYPES = {
     "door_opened_guest_qrcode": "Door Opened by Guest QR Code",
     "door_opened_touch_pass": "Door Opened by Touch Pass",
     "door_opened_third_party": "Door Opened by Third Party",
-    "door_opened_indoor_unit": "Door Opened by Indoor Unit",
+    "door_opened_indoor_unit": "Door Opened by Indoor Unit (Local)",
+    "door_opened_indoor_unit_remote": "Door Opened by Indoor Unit (Remote)",
     "door_opened_face": "Door Opened by Face Recognition",
     "door_opened_password_face": "Door Opened by Password and Face Recognition",
     "door_opened_card_face": "Door Opened by Card and Face Recognition",
@@ -284,11 +285,12 @@ DOOR_ACCESS_TYPE_MAPPING = {
     "door_opened_touch_pass": "14",
     "door_opened_third_party": "15",  # Third-party system unlock (e.g., Home Assistant)
     "door_opened_indoor_unit": "16",
-    "door_opened_face": "17",
+    "door_opened_indoor_unit_remote": "17",
     "door_opened_password_face": "18",
     "door_opened_card_face": "19",
     "door_opened_face_password": "20",
     "door_opened_face_card": "21",
+    "door_opened_face": "22",
 }
 
 # All door access triggers (for easy checking)

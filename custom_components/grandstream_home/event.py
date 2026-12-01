@@ -11,7 +11,6 @@ import logging
 from typing import Any
 
 from homeassistant.components.event import (
-    DoorbellEventType,
     EventDeviceClass,
     EventEntity,
 )
@@ -34,6 +33,9 @@ from .receiver import BIZ_TYPE_ADMIN_KEY, BIZ_TYPE_DOORBELL, BIZ_TYPE_QUICK_KEY
 
 _LOGGER = logging.getLogger(__name__)
 
+# Doorbell event type kept as a literal for compatibility with HA releases
+# predating the DoorbellEventType enum (whose RING value is also "ring").
+EVENT_TYPE_RING = "ring"
 EVENT_TYPE_PRESS = "press"
 
 
@@ -66,7 +68,7 @@ class GrandstreamKeyEventEntity(
             biz_type: bizType value this entity listens for.
             device_class: DOORBELL for ring keys, BUTTON for the other keys.
             event_type: Event type reported on each press; the doorbell device
-                class requires DoorbellEventType.RING.
+                class requires the "ring" event type.
             key_filter: Additional (detailMap field, value) to match.
             translation_placeholders: Placeholders used by the entity name.
 
@@ -151,7 +153,7 @@ async def async_setup_entry(
                 translation_key="doorbell",
                 biz_type=BIZ_TYPE_DOORBELL,
                 device_class=EventDeviceClass.DOORBELL,
-                event_type=DoorbellEventType.RING,
+                event_type=EVENT_TYPE_RING,
             )
         )
 
@@ -165,7 +167,7 @@ async def async_setup_entry(
                 translation_key="call_key",
                 biz_type=BIZ_TYPE_DOORBELL,
                 device_class=EventDeviceClass.DOORBELL,
-                event_type=DoorbellEventType.RING,
+                event_type=EVENT_TYPE_RING,
             )
         )
 
