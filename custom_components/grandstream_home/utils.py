@@ -29,6 +29,22 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 
+def get_device_by_identifier_compat(
+    device_registry: dr.DeviceRegistry,
+    identifier: tuple[str, str],
+    config_entry_id: str,
+) -> dr.DeviceEntry | None:
+    """Look up a device by identifier owned by a config entry.
+
+    Prefers async_get_device_by_identifier (added in HA 2026.8) to avoid the
+    async_get_device deprecation; falls back for older supported versions.
+    """
+    getter = getattr(device_registry, "async_get_device_by_identifier", None)
+    if getter is not None:
+        return getter(identifier, config_entry_id)
+    return device_registry.async_get_device(identifiers={identifier})
+
+
 def extract_mac_from_name(name: str | None) -> str | None:
     """Extract MAC address from device name.
 

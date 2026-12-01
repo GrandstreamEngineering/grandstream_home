@@ -42,7 +42,7 @@ from .device import GDSDevice, GNSNASDevice
 from .error import GrandstreamHAControlDisabledError
 from .receiver import GsWebhookCommandReceiver, GsWebhookStatusReceiver
 from .services import async_setup_services
-from .utils import decrypt_password, generate_unique_id
+from .utils import decrypt_password, generate_unique_id, get_device_by_identifier_compat
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -307,7 +307,9 @@ async def _setup_device(
     )
 
     # Handle existing device
-    await _handle_existing_device(hass, unique_id, device_info["name"], device_type)
+    await _handle_existing_device(
+        hass, entry.entry_id, unique_id, device_info["name"], device_type
+    )
 
     # Get device_model and product_model from config entry
     device_model = entry.data.get(CONF_DEVICE_MODEL, device_type)
@@ -340,12 +342,14 @@ def _extract_mac_address(api: Any) -> str:
 
 
 async def _handle_existing_device(
-    hass: HomeAssistant, unique_id: str, name: str, device_type: str
+    hass: HomeAssistant, config_entry_id: str, unique_id: str, name: str, device_type: str
 ) -> None:
     """Check and update existing device if found."""
     device_registry = dr.async_get(hass)
 
-    dev = device_registry.async_get_device(identifiers={(DOMAIN, unique_id)})
+    dev = get_device_by_identifier_compat(
+        device_registry, (DOMAIN, unique_id), config_entry_id
+    )
     if dev is None:
         return
 
