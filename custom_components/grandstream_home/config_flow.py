@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 import logging
+import re
 import secrets
 from typing import Any
 
 import voluptuous as vol
 
-from grandstream_home_api import GDSPhoneAPI, GNSNasAPI
+from grandstream_home_api import GDSPhoneAPI, GNSNasAPI, GWNSwitchAPI
 from homeassistant import config_entries
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
 from homeassistant.data_entry_flow import AbortFlow
@@ -18,6 +20,7 @@ from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .const import (
+    CONF_BLOCK_CLIENT,
     CONF_COMMAND_WEBHOOK_ID,
     CONF_DEVICE_MODEL,
     CONF_DEVICE_TYPE,
@@ -37,10 +40,13 @@ from .const import (
     DEFAULT_PORT,
     DEFAULT_USERNAME,
     DEFAULT_USERNAME_GNS,
+    DEFAULT_USERNAME_GWN,
     DEVICE_FEATURES,
     DEVICE_TYPE_GDS,
     DEVICE_TYPE_GNS_NAS,
     DEVICE_TYPE_GSC,
+    DEVICE_TYPE_GWN_AP,
+    DEVICE_TYPE_GWN_SWITCH,
     DOMAIN,
 )
 from .error import GrandstreamError, GrandstreamHAControlDisabledError
@@ -60,6 +66,14 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Grandstream Home."""
 
     VERSION = 1
+    MINOR_VERSION = 1
+
+    @staticmethod
+    def async_get_options_flow(
+        config_entry: config_entries.ConfigEntry,
+    ) -> GrandstreamOptionsFlow:
+        """Get options flow for this handler."""
+        return GrandstreamOptionsFlow(config_entry)
 
     def __init__(self) -> None:
         """Initialize the config flow."""
@@ -109,12 +123,13 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     self._device_model = self._device_type
 
                 # Set default port based on device type
-                # GNS NAS devices default to DEFAULT_HTTPS_PORT (5001), GDS devices default to 443 (HTTPS)
+                # GNS NAS devices default to DEFAULT_HTTPS_PORT (5001)
+                # GWN Switch devices default to 443 (HTTPS)
+                # GDS/GSC devices default to 443 (HTTPS)
                 if self._device_type == DEVICE_TYPE_GNS_NAS:
                     self._port = DEFAULT_HTTPS_PORT
                     self._use_https = True
                 else:
-                    # GDS/GSC devices default to HTTPS (port 443)
                     self._port = DEFAULT_PORT  # 443
                     self._use_https = True
 
@@ -136,7 +151,12 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     vol.Required(CONF_HOST): cv.string,
                     vol.Required(CONF_NAME): cv.string,
                     vol.Required(CONF_DEVICE_TYPE, default=DEVICE_TYPE_GDS): vol.In(
-                        [DEVICE_TYPE_GDS, DEVICE_TYPE_GSC, DEVICE_TYPE_GNS_NAS]
+                        [
+                            DEVICE_TYPE_GDS,
+                            DEVICE_TYPE_GSC,
+                            DEVICE_TYPE_GNS_NAS,
+                            DEVICE_TYPE_GWN_SWITCH,
+                        ]
                     ),
                 }
             ),
@@ -159,11 +179,16 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
         is_device_info_service = "_device-info" in discovery_info.type
+        is_gwn_controller_service = "_gwn_controller._udp" in discovery_info.type
         has_valid_txt_properties = txt_properties and txt_properties != {"": None}
 
         # Extract device information from TXT records or service name
         if is_device_info_service and has_valid_txt_properties:
             result = await self._process_device_info_service(
+                discovery_info, txt_properties
+            )
+        elif is_gwn_controller_service:
+            result = await self._process_gwn_controller_service(
                 discovery_info, txt_properties
             )
         else:
@@ -287,8 +312,28 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             host_changed = current_host != self._host
             port_changed = current_port != self._port
 
-            # Check if host or port changed
             if host_changed or port_changed:
+                # A rediscovery can advertise an IP on a subnet HA cannot route
+                # to (e.g. a management VLAN seen via bridged mDNS), which would
+                # clobber a working connection and break the integration. Only
+                # adopt the new address when it is actually reachable — keep the
+                # existing (working) one otherwise.
+                new_reachable = await self._is_host_reachable(self._host, self._port)
+                old_reachable = (not host_changed) or await self._is_host_reachable(
+                    current_host, current_port or self._port
+                )
+                if not new_reachable and old_reachable:
+                    _LOGGER.warning(
+                        "Discovered host %s:%s for %s is unreachable; keeping "
+                        "existing %s:%s to avoid breaking a working connection",
+                        self._host,
+                        self._port,
+                        unique_id,
+                        current_host,
+                        current_port,
+                    )
+                    raise AbortFlow("already_configured")
+
                 # Same device, but IP or port changed - update and reload
                 changes = []
                 if host_changed:
@@ -325,6 +370,32 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             raise AbortFlow("already_configured")
 
         return await self.async_step_auth()
+
+    async def _is_host_reachable(
+        self, host: str, port: int | None, timeout: float = 8.0
+    ) -> bool:
+        """Return True if ``host:port`` accepts a TCP connection quickly.
+
+        Used to verify a rediscoverd IP before adopting it, so we never
+        replace a working connection with an unreachable one. This is a bare
+        TCP connect — it works regardless of TLS/self-signed certs and is far
+        cheaper than a full API login.
+        """
+        if not host:
+            return False
+        try:
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection(host, port or DEFAULT_PORT),
+                timeout=timeout,
+            )
+        except TimeoutError, OSError, ValueError:
+            return False
+        try:
+            writer.close()
+            await writer.wait_closed()
+        except OSError, RuntimeError:
+            pass
+        return True
 
     async def _abort_existing_flow(self, unique_id: str) -> None:
         """Abort any existing in-progress flow with the same unique_id or host.
@@ -496,8 +567,6 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         should_abort = True
                         reason = f"same MAC in name: {flow_mac}"
 
-
-
             if should_abort:
                 flows_to_abort.append((flow["flow_id"], reason))
                 _LOGGER.debug(
@@ -583,7 +652,7 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """
         return any(
             prefix in str(product_name).upper()
-            for prefix in (DEVICE_TYPE_GNS_NAS, DEVICE_TYPE_GDS, DEVICE_TYPE_GSC)
+            for prefix in (DEVICE_TYPE_GNS_NAS, DEVICE_TYPE_GDS, DEVICE_TYPE_GSC, "GWN")
         )
 
     async def _process_device_info_service(
@@ -653,8 +722,19 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 discovery_info.name.split(".")[0] if discovery_info.name else ""
             )
 
+        # GWN Switch discovery display name is GWN_SWITCH_<MAC>
+        if self._device_type == DEVICE_TYPE_GWN_SWITCH:
+            self._name = self._gwn_switch_display_name(self._name)
+
         # Extract port and protocol from TXT records
-        self._extract_port_and_protocol(txt_properties, is_https_default=True)
+        # GWN Switch default port is 443 (DEFAULT_PORT), not 5001 (DEFAULT_HTTPS_PORT)
+        if self._device_type == DEVICE_TYPE_GWN_SWITCH:
+            self._extract_port_and_protocol(txt_properties, is_https_default=True)
+            # Override default HTTPS port for GWN Switch: 443 instead of 5001
+            if self._port == DEFAULT_HTTPS_PORT:
+                self._port = DEFAULT_PORT
+        else:
+            self._extract_port_and_protocol(txt_properties, is_https_default=True)
 
         # GDS/GSC devices always use HTTPS
         if self._device_type == DEVICE_TYPE_GDS:
@@ -678,6 +758,104 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._log_device_info(txt_properties)
         return None
 
+    def _gwn_switch_display_name(self, fallback_name: str) -> str:
+        """Build GWN Switch discovery display name as GWN_SWITCH_<MAC>.
+
+        Falls back to the provided name when no MAC is available.
+        """
+        mac_hex = None
+        if self._mac:
+            mac_hex = self._mac.replace(":", "").replace("-", "").upper()
+        if not mac_hex:
+            extracted = extract_mac_from_name(fallback_name)
+            if extracted:
+                mac_hex = extracted.replace(":", "").replace("-", "").upper()
+        if not mac_hex and fallback_name:
+            # Web Site service name embeds a colon-separated MAC in brackets,
+            # e.g. "Grandstream GWN7802P Web Management [C0:74:AD:BA:20:B8]"
+            match = re.search(r"[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}", fallback_name)
+            if match:
+                mac_hex = match.group(0).replace(":", "").replace("-", "").upper()
+        return f"GWN_SWITCH_{mac_hex}" if mac_hex else fallback_name
+
+    async def _process_gwn_controller_service(
+        self, discovery_info: Any, txt_properties: dict[str, Any]
+    ) -> config_entries.ConfigFlowResult | None:
+        """Process GWN Controller UDP service discovery.
+
+        GWN devices broadcast '_gwn_controller._udp' with rich TXT records:
+        - product: e.g., GWN7802P, GWN7813, GWN7662
+        - mac: device MAC address
+        - version: firmware version
+        - role: master/standalone
+
+        Args:
+            discovery_info: Zeroconf discovery information
+            txt_properties: TXT record properties
+
+        Returns:
+            ConfigFlowResult if device should be ignored, None otherwise
+
+        """
+        product = txt_properties.get("product", "")
+        mac = txt_properties.get("mac", "")
+        version = txt_properties.get("version", "")
+        role = txt_properties.get("role", "")
+
+        _LOGGER.info(
+            "GWN Controller service: product=%s, mac=%s, version=%s, role=%s",
+            product,
+            mac,
+            version,
+            role,
+        )
+
+        if not product:
+            _LOGGER.debug("Ignoring GWN Controller service without product field")
+            return self.async_abort(reason="not_grandstream_device")
+
+        # Set product model
+        self._product_model = str(product).strip().upper()
+
+        # Determine device type from product model
+        # GWN780x = Switch, GWN76xx = AP, future GWN routers
+        if self._product_model.startswith("GWN78"):
+            self._device_type = DEVICE_TYPE_GWN_SWITCH
+            self._device_model = DEVICE_TYPE_GWN_SWITCH
+        elif self._product_model.startswith("GWN76"):
+            self._device_type = DEVICE_TYPE_GWN_AP
+            self._device_model = DEVICE_TYPE_GWN_AP
+        else:
+            self._device_type = DEVICE_TYPE_GWN_SWITCH
+            self._device_model = DEVICE_TYPE_GWN_SWITCH
+
+        # Set device name from service name
+        # Service name format: "Grandstream GWN Controller_C074ADBA20B8" or "GWN Controller"
+        service_name = discovery_info.name.split(".")[0] if discovery_info.name else ""
+        if self._device_type == DEVICE_TYPE_GWN_SWITCH:
+            self._name = self._gwn_switch_display_name(
+                service_name or self._product_model
+            )
+        elif service_name:
+            self._name = service_name.upper()
+        else:
+            self._name = self._product_model
+
+        # Set MAC address from TXT record
+        if mac:
+            self._mac = str(mac).strip()
+
+        # Set firmware version
+        if version:
+            self._firmware_version = str(version).strip()
+
+        # GWN Controller UDP port (14) is the controller communication port,
+        # NOT the web management port. Use default HTTPS port 443 for management.
+        self._port = DEFAULT_PORT  # 443
+        self._use_https = True
+
+        return None
+
     async def _process_standard_service(
         self, discovery_info: Any
     ) -> config_entries.ConfigFlowResult | None:
@@ -690,12 +868,12 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             ConfigFlowResult if device should be ignored, None otherwise
 
         """
-        # Only process HTTPS services (_https._tcp.local.)
-        # Ignore other services like SSH, HTTP, Web Site, etc.
+        # Process HTTP/HTTPS services for Grandstream devices
+        # GDS/GSC only use HTTPS; GWN may broadcast via HTTP or HTTPS
         service_type = discovery_info.type or ""
-        if "_https._tcp" not in service_type:
+        if "_https._tcp" not in service_type and "_http._tcp" not in service_type:
             _LOGGER.debug(
-                "Ignoring non-HTTPS service for %s: %s",
+                "Ignoring non-HTTP/HTTPS service for %s: %s",
                 discovery_info.name,
                 service_type,
             )
@@ -731,6 +909,9 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             elif self._product_model.startswith(DEVICE_TYPE_GNS_NAS):
                 self._device_model = DEVICE_TYPE_GNS_NAS
                 self._device_type = DEVICE_TYPE_GNS_NAS
+            elif self._product_model.startswith("GWN"):
+                self._device_model = DEVICE_TYPE_GWN_SWITCH
+                self._device_type = DEVICE_TYPE_GWN_SWITCH
             else:
                 # GDS models (GDS3725, GDS3727, etc.)
                 self._device_model = DEVICE_TYPE_GDS
@@ -738,6 +919,9 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         elif DEVICE_TYPE_GNS_NAS in self._name.upper():
             self._device_type = DEVICE_TYPE_GNS_NAS
             self._device_model = DEVICE_TYPE_GNS_NAS
+        elif "GWN" in self._name.upper():
+            self._device_type = DEVICE_TYPE_GWN_SWITCH
+            self._device_model = DEVICE_TYPE_GWN_SWITCH
         elif DEVICE_TYPE_GSC in self._name.upper():
             self._device_model = DEVICE_TYPE_GSC  # Save original model
             self._device_type = DEVICE_TYPE_GDS  # GSC uses GDS internally
@@ -749,9 +933,22 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             self._device_type = DEVICE_TYPE_GDS
             self._device_model = DEVICE_TYPE_GDS
 
-        # Set port and protocol
-        self._port = discovery_info.port or DEFAULT_PORT
-        self._use_https = True  # GDS/GSC always uses HTTPS
+        # Set port and protocol based on service type and device type
+        # GWN HTTP (80) redirects to HTTPS (443), so always use HTTPS for GWN
+        if self._is_gwn_switch_device():
+            self._port = DEFAULT_PORT  # 443
+            self._use_https = True
+        elif "_https._tcp" in service_type:
+            self._port = discovery_info.port or DEFAULT_PORT
+            self._use_https = True
+        else:
+            # GDS/GSC always uses HTTPS regardless of discovery service type
+            self._port = discovery_info.port or DEFAULT_PORT
+            self._use_https = True
+
+        # GWN Switch discovery display name is GWN_SWITCH_<MAC>
+        if self._device_type == DEVICE_TYPE_GWN_SWITCH:
+            self._name = self._gwn_switch_display_name(self._name)
 
         return None
 
@@ -759,9 +956,17 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Check if current device is GNS type."""
         return self._device_type == DEVICE_TYPE_GNS_NAS
 
+    def _is_gwn_switch_device(self) -> bool:
+        """Check if current device is GWN Switch type."""
+        return self._device_type == DEVICE_TYPE_GWN_SWITCH
+
     def _get_default_username(self) -> str:
         """Get default username based on device type."""
-        return DEFAULT_USERNAME_GNS if self._is_gns_device() else DEFAULT_USERNAME
+        if self._is_gns_device():
+            return DEFAULT_USERNAME_GNS
+        if self._is_gwn_switch_device():
+            return DEFAULT_USERNAME_GWN
+        return DEFAULT_USERNAME
 
     def _create_api_for_validation(
         self,
@@ -771,7 +976,7 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         port: int,
         device_type: str,
         verify_ssl: bool = False,
-    ) -> GDSPhoneAPI | GNSNasAPI:
+    ) -> GDSPhoneAPI | GNSNasAPI | GWNSwitchAPI:
         """Create API instance for credential validation."""
         if device_type == DEVICE_TYPE_GNS_NAS:
             use_https = port == DEFAULT_HTTPS_PORT
@@ -782,6 +987,15 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 port=port,
                 use_https=use_https,
                 verify_ssl=verify_ssl,
+            )
+        if device_type == DEVICE_TYPE_GWN_SWITCH:
+            return GWNSwitchAPI(
+                host,
+                username,
+                password,
+                port=port,
+                verify_ssl=verify_ssl,
+                model=self._product_model,
             )
         return GDSPhoneAPI(
             host=host,
@@ -830,10 +1044,25 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return "invalid_auth"
 
         # Get MAC address from API after successful login
-        # Both GDS and GNS APIs populate device_mac during login:
         # - GDS: Gets MAC from login response body
         # - GNS: Calls _fetch_device_mac() to get primary interface MAC
+        # - GWN Switch: Gets MAC from get_sys_sysinfo API
         zeroconf_mac = self._mac  # Save Zeroconf MAC for comparison
+
+        if self._device_type == DEVICE_TYPE_GWN_SWITCH and hasattr(
+            api, "get_sys_sysinfo"
+        ):
+            try:
+                sysinfo = await self.hass.async_add_executor_job(api.get_sys_sysinfo)
+                if sysinfo and isinstance(sysinfo, dict):
+                    sys_mac = sysinfo.get("sysMac")
+                    if sys_mac:
+                        self._mac = sys_mac
+                        _LOGGER.info(
+                            "Got MAC address from GWN Switch sysinfo: %s", self._mac
+                        )
+            except (OSError, ValueError, RuntimeError) as err:
+                _LOGGER.debug("Failed to get GWN Switch sysinfo for MAC: %s", err)
 
         if hasattr(api, "device_mac") and api.device_mac:
             self._mac = api.device_mac
@@ -1037,21 +1266,26 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if abort_result:
             return abort_result
 
-        # Check if device supports RTSP
+        # Store auth info
+        self._auth_info = {
+            CONF_USERNAME: username,
+            CONF_PASSWORD: encrypt_password(password, self.unique_id or "default"),
+            CONF_PORT: port,
+            CONF_VERIFY_SSL: verify_ssl,
+        }
+
+        # GWN Switch devices don't need RTSP or webhook setup
+        if self._is_gwn_switch_device():
+            return await self.async_step_confirm()
+
+        # Check if device supports RTSP (GDS/GSC only)
         has_rtsp = True  # Default to True
         if self._product_model:
             features = DEVICE_FEATURES.get(self._product_model, DEFAULT_DEVICE_FEATURES)
             has_rtsp = features.get("has_rtsp", True)
 
-        # Store auth info
         rtsp_enabled = user_input.get(CONF_RTSP_ENABLE, False) if has_rtsp else False
-        self._auth_info = {
-            CONF_USERNAME: username,
-            CONF_PASSWORD: encrypt_password(password, self.unique_id or "default"),
-            CONF_PORT: port,
-            CONF_RTSP_ENABLE: rtsp_enabled,
-            CONF_VERIFY_SSL: verify_ssl,
-        }
+        self._auth_info[CONF_RTSP_ENABLE] = rtsp_enabled
 
         # Handle RTSP configuration (only if device supports RTSP)
         if has_rtsp:
@@ -1142,8 +1376,8 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """
         schema_dict: dict[Any, Any] = {}
 
-        # GNS devices need username input, GDS uses fixed username
-        if is_gns_device:
+        # GNS and GWN Switch devices need username input, GDS uses fixed username
+        if is_gns_device or self._is_gwn_switch_device():
             schema_dict[vol.Required(CONF_USERNAME, default=current_username)] = (
                 cv.string
             )
@@ -1156,8 +1390,9 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             }
         )
 
-        # Only show RTSP configuration for non-GNS devices that support RTSP
-        if not is_gns_device:
+        # Only show RTSP configuration for GDS/GSC devices that support RTSP
+        # GWN Switch devices don't need RTSP
+        if not is_gns_device and not self._is_gwn_switch_device():
             # Check if device model supports RTSP
             has_rtsp = True  # Default to True
             if self._product_model:
@@ -1199,7 +1434,7 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             txt_properties: TXT record properties from Zeroconf discovery
 
         Returns:
-            str: Device type constant (DEVICE_TYPE_GNS_NAS or DEVICE_TYPE_GDS)
+            str: Device type constant
 
         """
         # Prefer already extracted product model (from 'product' field)
@@ -1228,6 +1463,25 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             _LOGGER.debug("Matched GSC device from product")
             self._device_model = DEVICE_TYPE_GSC
             return DEVICE_TYPE_GDS  # GSC uses GDS internally
+
+        # Check if product name starts with GWN
+        # GWN78xx = Switch (GWN7801, GWN7802P, GWN7811P, GWN7813, GWN7821P)
+        # GWN76xx = AP (GWN7662)
+        if product_name.startswith("GWN78"):
+            _LOGGER.debug("Matched GWN Switch device from product: %s", product_name)
+            self._device_model = DEVICE_TYPE_GWN_SWITCH
+            return DEVICE_TYPE_GWN_SWITCH
+        if product_name.startswith("GWN76"):
+            _LOGGER.debug("Matched GWN AP device from product: %s", product_name)
+            self._device_model = DEVICE_TYPE_GWN_AP
+            return DEVICE_TYPE_GWN_AP
+        if product_name.startswith("GWN"):
+            _LOGGER.debug(
+                "Matched GWN device (defaulting to Switch) from product: %s",
+                product_name,
+            )
+            self._device_model = DEVICE_TYPE_GWN_SWITCH
+            return DEVICE_TYPE_GWN_SWITCH
 
         # Default to GDS for all other cases
         _LOGGER.debug("Defaulting to GDS device type")
@@ -1297,6 +1551,8 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> config_entries.ConfigFlowResult:
         """Generate Webhook ID and set up Webhook configuration.
 
+        GWN Switch devices don't use webhooks, skip to confirm.
+
         Args:
             user_input: User input data from the form
 
@@ -1304,7 +1560,15 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             FlowResult: Next step or form to show
 
         """
-        # Generate unique Webhook IDs
+        # GWN Switch devices don't need webhooks
+        if self._is_gwn_switch_device():
+            self._webhook_ids = {
+                CONF_STATUS_WEBHOOK_ID: "",
+                CONF_COMMAND_WEBHOOK_ID: "",
+            }
+            return await self.async_step_confirm()
+
+        # Generate unique Webhook IDs for GDS devices
         status_webhook_id = secrets.token_hex(32)
         command_webhook_id = secrets.token_hex(32)
 
@@ -1343,7 +1607,18 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             )
 
         # Ensure required data is available
-        if (
+        # GWN Switch doesn't use webhooks, so _webhook_ids is not required
+        if self._is_gwn_switch_device():
+            if not self._name or not self._host or not self._auth_info:
+                _LOGGER.error("Missing required configuration data")
+                return self.async_abort(reason="missing_data")
+            # Set empty webhook IDs for GWN Switch
+            if not self._webhook_ids:
+                self._webhook_ids = {
+                    CONF_STATUS_WEBHOOK_ID: "",
+                    CONF_COMMAND_WEBHOOK_ID: "",
+                }
+        elif (
             not self._name
             or not self._host
             or not self._auth_info
@@ -1376,11 +1651,12 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         # Get username from auth_info (user input) or use default based on device type
         username = self._auth_info.get(CONF_USERNAME)
         if not username:
-            username = (
-                DEFAULT_USERNAME_GNS
-                if device_type == DEVICE_TYPE_GNS_NAS
-                else DEFAULT_USERNAME
-            )
+            if device_type == DEVICE_TYPE_GNS_NAS:
+                username = DEFAULT_USERNAME_GNS
+            elif device_type == DEVICE_TYPE_GWN_SWITCH:
+                username = DEFAULT_USERNAME_GWN
+            else:
+                username = DEFAULT_USERNAME
 
         data = {
             CONF_HOST: self._host,
@@ -1476,9 +1752,14 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             # Validate new credentials
             is_gns_device = self._device_type == DEVICE_TYPE_GNS_NAS
-            default_username = (
-                DEFAULT_USERNAME_GNS if is_gns_device else DEFAULT_USERNAME
-            )
+            is_gwn_switch = self._device_type == DEVICE_TYPE_GWN_SWITCH
+
+            if is_gns_device:
+                default_username = DEFAULT_USERNAME_GNS
+            elif is_gwn_switch:
+                default_username = DEFAULT_USERNAME_GWN
+            else:
+                default_username = DEFAULT_USERNAME
 
             # Use provided username or default
             username = user_input.get(CONF_USERNAME, default_username)
@@ -1536,10 +1817,17 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         # Build form schema
         is_gns_device = self._device_type == DEVICE_TYPE_GNS_NAS
-        default_username = DEFAULT_USERNAME_GNS if is_gns_device else DEFAULT_USERNAME
+        is_gwn_switch = self._device_type == DEVICE_TYPE_GWN_SWITCH
+
+        if is_gns_device:
+            default_username = DEFAULT_USERNAME_GNS
+        elif is_gwn_switch:
+            default_username = DEFAULT_USERNAME_GWN
+        else:
+            default_username = DEFAULT_USERNAME
 
         schema_dict: dict[Any, Any] = {}
-        if is_gns_device:
+        if is_gns_device or is_gwn_switch:
             schema_dict[vol.Required(CONF_USERNAME, default=default_username)] = (
                 cv.string
             )
@@ -1587,6 +1875,7 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         current_data = config_entry.data
         is_gns_device = current_data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_GNS_NAS
+        is_gwn_switch = current_data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_GWN_SWITCH
 
         if user_input is not None:
             # Validate IP address
@@ -1600,8 +1889,8 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["port"] = "invalid_port"
                 port = current_data.get(CONF_PORT, DEFAULT_PORT)
 
-            # Validate RTSP credentials if RTSP is enabled (only for non-GNS devices)
-            if not is_gns_device:
+            # Validate RTSP credentials if RTSP is enabled (only for GDS/GSC devices)
+            if not is_gns_device and not is_gwn_switch:
                 rtsp_enabled = user_input.get(CONF_RTSP_ENABLE, False)
                 if rtsp_enabled:
                     rtsp_username = user_input.get(CONF_RTSP_USERNAME, "").strip()
@@ -1616,7 +1905,7 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 try:
                     username = (
                         user_input.get(CONF_USERNAME)
-                        if is_gns_device
+                        if is_gns_device or is_gwn_switch
                         else current_data.get(CONF_USERNAME, DEFAULT_USERNAME)
                     )
                     password = user_input[CONF_PASSWORD]
@@ -1663,7 +1952,7 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_HOST: user_input[CONF_HOST].strip(),
                         CONF_PORT: port,
                         CONF_USERNAME: user_input.get(CONF_USERNAME)
-                        if is_gns_device
+                        if is_gns_device or is_gwn_switch
                         else current_data.get(CONF_USERNAME, DEFAULT_USERNAME),
                         CONF_PASSWORD: password,
                         CONF_RTSP_ENABLE: user_input.get(CONF_RTSP_ENABLE, False),
@@ -1701,14 +1990,17 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             ): cv.boolean,
         }
 
-        # Only show username field for GNS devices
-        if is_gns_device:
+        # Only show username field for GNS and GWN Switch devices
+        if is_gns_device or is_gwn_switch:
+            default_uname = (
+                DEFAULT_USERNAME_GNS if is_gns_device else DEFAULT_USERNAME_GWN
+            )
             schema_dict[
                 vol.Required(
                     CONF_USERNAME,
                     default=user_input.get(CONF_USERNAME)
                     if user_input
-                    else current_data.get(CONF_USERNAME, DEFAULT_USERNAME_GNS),
+                    else current_data.get(CONF_USERNAME, default_uname),
                 )
             ] = cv.string
 
@@ -1716,8 +2008,8 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         password_default = user_input.get(CONF_PASSWORD, "") if user_input else ""
         schema_dict[vol.Required(CONF_PASSWORD, default=password_default)] = cv.string
 
-        # Add RTSP options for non-GNS devices
-        if not is_gns_device:
+        # Add RTSP options for GDS/GSC devices only
+        if not is_gns_device and not is_gwn_switch:
             rtsp_enable_default = (
                 user_input.get(CONF_RTSP_ENABLE)
                 if user_input is not None
@@ -1760,4 +2052,75 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     ),
                 ),
             },
+        )
+
+
+class GrandstreamOptionsFlow(config_entries.OptionsFlowWithReload):
+    """Handle options flow for Grandstream Home.
+
+    Inherits OptionsFlowWithReload so saving options automatically reloads the
+    config entry, which re-creates/removes the Block Client switches without a
+    manual restart.
+    """
+
+    def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
+        """Initialize options flow."""
+        super().__init__()
+        self._config_entry = config_entry
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.FlowResult:
+        """Manage the options."""
+        device_type = self.config_entry.data.get("device_type")
+
+        if device_type != DEVICE_TYPE_GWN_SWITCH:
+            # No options for non-GWN devices yet
+            return self.async_show_form(step_id="init")
+
+        if user_input is not None:
+            return self.async_create_entry(title="", data=user_input)
+
+        # Build client list from coordinator data.
+        # Normalize MAC to uppercase: the device API may return lowercase MACs,
+        # but HA's frontend formats MAC addresses as uppercase for display, which
+        # causes multi_select validation ("X is not a valid option") to fail.
+        coordinator = self.hass.data[DOMAIN][self.config_entry.entry_id].get(
+            "coordinator"
+        )
+        clients_dict: dict[str, str] = {}
+        if coordinator and coordinator.data:
+            mac_entries = coordinator.data.get("mac_entries", [])
+            for entry in mac_entries:
+                if isinstance(entry, dict):
+                    mac = entry.get("macAddr", "")
+                    if mac:
+                        mac = mac.upper()
+                        clients_dict[mac] = mac
+
+        # Keep previously selected clients available even if they are no longer
+        # in the live MAC table (e.g. the client disconnected between opening
+        # the form and saving).
+        selected = [
+            m.upper() for m in self.config_entry.options.get(CONF_BLOCK_CLIENT, []) if m
+        ]
+        for saved_mac in selected:
+            if saved_mac not in clients_dict:
+                clients_dict[saved_mac] = saved_mac
+
+        # Build schema only when clients exist; empty dict would be an invalid validator
+        if clients_dict:
+            data_schema = vol.Schema(
+                {
+                    vol.Optional(CONF_BLOCK_CLIENT, default=selected): cv.multi_select(
+                        clients_dict
+                    ),
+                }
+            )
+        else:
+            data_schema = vol.Schema({})
+
+        return self.async_show_form(
+            step_id="init",
+            data_schema=data_schema,
         )

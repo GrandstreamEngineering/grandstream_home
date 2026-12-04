@@ -3,8 +3,8 @@
 [English](README.md) | [简体中文](README_zh.md)
 
 A powerful Home Assistant custom integration that provides comprehensive support for Grandstream devices,
-including GDS series door access devices and GNS series NAS devices. This integration enables local control
-and monitoring of your Grandstream devices directly through Home Assistant.
+including GDS series door access devices, GNS series NAS devices and GWN series managed network switches.
+This integration enables local control and monitoring of your Grandstream devices directly through Home Assistant.
 
 ## Key Features
 
@@ -12,19 +12,24 @@ and monitoring of your Grandstream devices directly through Home Assistant.
 
 - **GDS372X/GDS373X/GSC356X**: Real-time status monitoring, call status detection, device control, door lock functionality
 - **GNS5004E/GNS5004R**: Storage monitoring, system performance monitoring, temperature detection, device control
+- **GWN78xx Switches**: Managed PoE/non-PoE network switches with port control, PoE power monitoring and firmware update
 
 ### Monitoring Metrics
 
 - **GDS/GSC Devices**: Phone status, available accounts, call status, ringing status
 - **GNS Devices**: CPU usage, memory usage, storage pool status, disk health status, network traffic,
   temperature monitoring
+- **GWN Switches**: CPU/memory usage, CPU/system temperature, uptime, PoE total/remaining power, per-port
+  receive/transmit rate and link speed
 
 ### Device Control
 
-- **Reboot Device**: Support for GDS/GSC and GNS device reboot
+- **Reboot Device**: Support for GDS/GSC, GNS and GWN Switch device reboot
 - **Power Management**: GNS device sleep, wake, shutdown functions
 - **Camera Support**: GDS/GSC device RTSP streaming and snapshot functionality
 - **Door Lock Control**: GDS/GSC device door lock and unlock operations
+- **GWN Switch Control**: Port enable/disable, PoE port mode control, PoE power cycling and blocked-client
+  management via switches, services and a firmware update entity
 
 ### Integration Features
 
@@ -107,6 +112,16 @@ HA_CONFIG_DIR=/config ./install.sh
    - Password
    - Optional: Custom port
    - Optional: RTSP streaming configuration (camera functionality)
+
+### GWN Switch Configuration
+
+1. Ensure your GWN switch is connected to the same network as Home Assistant
+2. Enable local API access in the switch web interface
+3. During setup, provide:
+   - Device IP address
+   - Username
+   - Password
+   - Optional: Custom port
 
 ### GNS NAS Configuration
 

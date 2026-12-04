@@ -8,10 +8,13 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import (
     COORDINATOR_ERROR_THRESHOLD,
+    COORDINATOR_GWN_SWITCH_FIRMWARE_CHECK_EVERY,
+    COORDINATOR_GWN_SWITCH_UPDATE_INTERVAL,
     COORDINATOR_UPDATE_INTERVAL,
     DEVICE_TYPE_GNS_NAS,
     DI_TRIGGER_MODE_NORMALLY_OPEN,
@@ -29,8 +32,6 @@ class GrandstreamDIState:
     mode: int
     level: int
     changed_at: datetime
-    # Wiring the port was reported with, kept for diagnostics; level is already
-    # the logical one, inverted for normally closed ports
     trigger_mode: int = DI_TRIGGER_MODE_NORMALLY_OPEN
 
 
@@ -78,10 +79,7 @@ class GrandstreamCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     ) -> None:
         """Record a digital input state reported by a biz event and notify entities."""
         self.di_states[str(port)] = GrandstreamDIState(
-            mode=mode,
-            level=level,
-            changed_at=changed_at,
-            trigger_mode=trigger_mode,
+            mode=mode, level=level, changed_at=changed_at, trigger_mode=trigger_mode
         )
         self.async_update_listeners()
 
@@ -334,7 +332,11 @@ class GrandstreamCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             error_result = self._handle_error("phone_status")
             error_result["sip_accounts"] = []
             return error_result
-        return {"phone_status": processed_status, "sip_accounts": sip_accounts}
+
+        return {
+            "phone_status": processed_status,
+            "sip_accounts": sip_accounts,
+        }
 
     async def async_handle_push_data(self, data: dict[str, Any]) -> None:
         """Handle pushed data.
@@ -367,3 +369,213 @@ class GrandstreamCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception as e:
             _LOGGER.error("Error processing sync push data: %s", e)
             raise
+
+
+class GWNSwitchCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    """Coordinator for GWN Switch devices.
+
+    Polls the switch API at 30-second intervals to collect:
+    - CPU/memory usage
+    - Temperature data
+    - Port information and statistics
+    - PoE power data
+    - System info (uptime, firmware, etc.)
+    """
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        """Initialize the GWN Switch coordinator.
+
+        Args:
+            hass: Home Assistant instance
+            entry: Configuration entry
+
+        """
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN}_gwn_switch",
+            update_interval=timedelta(seconds=COORDINATOR_GWN_SWITCH_UPDATE_INTERVAL),
+        )
+        self.entry_id = entry.entry_id
+        self._error_count = 0
+        # Cache of last-seen FDB keys (format "MACNOCOLON_VLAN_PORT") per MAC,
+        # so a client that went offline (dropped from the dynamic MAC table)
+        # can still be blocked using its previously learned key. Persisted to
+        # disk so it survives restarts.
+        self._mac_fdb_cache: dict[str, str] = {}
+        self._cache_store = Store(hass, 1, f"grandstream_home_mac_fdb_{entry.entry_id}")
+        self._cache_loaded = False
+        self._firmware_check_count = 0
+        self._firmware_upgrading = False
+        self._last_firmware_version: str | None = None
+        self._max_errors = COORDINATOR_ERROR_THRESHOLD
+
+    def _get_api(self):
+        """Get API instance from runtime_data or hass.data.
+
+        Returns:
+            GWNSwitchAPI instance or None
+
+        """
+        config_entry = None
+        for entry in self.hass.config_entries.async_entries(DOMAIN):
+            if entry.entry_id == self.entry_id:
+                config_entry = entry
+                break
+
+        api = None
+        if (
+            config_entry
+            and hasattr(config_entry, "runtime_data")
+            and config_entry.runtime_data
+        ):
+            api = config_entry.runtime_data.get("api")
+
+        if not api:
+            api = self.hass.data[DOMAIN][self.entry_id].get("api")
+
+        return api
+
+    async def _async_update_data(self) -> dict[str, Any]:
+        """Fetch data from GWN Switch API.
+
+        Returns:
+            Dictionary with all switch metrics data
+
+        """
+        try:
+            api = self._get_api()
+            if not api:
+                _LOGGER.error("GWN Switch API not available")
+                return self._handle_error()
+
+            # Ensure authentication
+            if not api._token:
+                login_ok = await self.hass.async_add_executor_job(api.login)
+                if not login_ok:
+                    _LOGGER.warning("GWN Switch login failed during update")
+                    return self._handle_error()
+
+            # Fetch all metrics via aggregated get_system_metrics
+            result = await self.hass.async_add_executor_job(api.get_system_metrics)
+            if not isinstance(result, dict):
+                _LOGGER.error("GWN Switch metrics fetch failed: %s", result)
+                return self._handle_error()
+
+            self._error_count = 0
+            _LOGGER.debug(
+                "GWN Switch data updated: status=%s, ports=%d",
+                result.get("device_status"),
+                len(result.get("ports", [])),
+            )
+
+            # Update device firmware version if available
+            device = self.hass.data[DOMAIN][self.entry_id].get("device")
+            if device and result.get("firmware_version"):
+                device.set_firmware_version(result["firmware_version"])
+
+            # Load persisted FDB key cache once (survives restarts)
+            if not self._cache_loaded:
+                loaded = await self._cache_store.async_load()
+                if isinstance(loaded, dict):
+                    self._mac_fdb_cache.update(loaded)
+                self._cache_loaded = True
+
+            # Cache last-seen FDB keys so an offline client (no longer in the
+            # dynamic MAC table) can still be blocked using its old key.
+            cache_changed = False
+            for entry in result.get("mac_entries", []) or []:
+                if isinstance(entry, dict):
+                    mac = entry.get("macAddr", "")
+                    fdb_key = entry.get("key")
+                    if mac and fdb_key and self._mac_fdb_cache.get(mac.upper()) != fdb_key:
+                        self._mac_fdb_cache[mac.upper()] = fdb_key
+                        cache_changed = True
+            if cache_changed:
+                await self._cache_store.async_save(self._mac_fdb_cache)
+            result["mac_fdb_cache"] = self._mac_fdb_cache
+
+            # Periodically check for firmware updates. The SSE check is heavier
+            # than polling, so throttle it instead of running every cycle.
+            self._firmware_check_count = (
+                self._firmware_check_count + 1
+            ) % COORDINATOR_GWN_SWITCH_FIRMWARE_CHECK_EVERY
+            latest_firmware: str | None = None
+            if self._firmware_check_count == 0:
+                try:
+                    latest_firmware = await self.hass.async_add_executor_job(
+                        api.firmware_check
+                    )
+                except (OSError, ValueError, RuntimeError) as err:
+                    _LOGGER.debug("Firmware check failed: %s", err)
+            if latest_firmware is not None:
+                self._last_firmware_version = latest_firmware
+            # Surface the last known server version even when the current check
+            # reports "up to date"/None, so the update entity can still offer a
+            # (re)install or downgrade when the locally installed firmware is
+            # newer than what the server offers.
+            result["latest_firmware_version"] = latest_firmware or self._last_firmware_version
+
+            # An upgrade is considered finished once the installed version
+            # matches the available version (device back online post-reboot).
+            # Until then keep ``firmware_upgrading`` set so the update entity
+            # shows an "installing" state instead of flipping back to
+            # "update available" the moment the SSE stream ends.
+            if (
+                self._firmware_upgrading
+                and latest_firmware
+                and latest_firmware == result.get("firmware_version")
+            ):
+                self._firmware_upgrading = False
+            result["firmware_upgrading"] = self._firmware_upgrading
+
+            return result
+
+        except (RuntimeError, ValueError, OSError, KeyError) as e:
+            _LOGGER.error("Error getting GWN Switch status: %s", e)
+            return self._handle_error()
+
+    def _handle_error(self) -> dict[str, Any]:
+        """Handle error and return default offline data.
+
+        Returns:
+            Dictionary with offline/default values
+
+        """
+        self._error_count += 1
+        if self._error_count >= self._max_errors:
+            return {
+                "device_status": "offline",
+                "connect_status": "offline",
+                "cpu_usage_percent": None,
+                "memory_usage_percent": None,
+                "cpu_temperature_c": None,
+                "system_temperature_c": None,
+                "total_power_w": None,
+                "remaining_power_w": None,
+                "uptime_seconds": None,
+                "hostname": None,
+                "mac_address": None,
+                "firmware_version": None,
+                "latest_firmware_version": None,
+                "firmware_upgrading": self._firmware_upgrading,
+                "ports": [],
+            }
+        return {
+            "device_status": "unknown",
+            "connect_status": "unknown",
+            "cpu_usage_percent": None,
+            "memory_usage_percent": None,
+            "cpu_temperature_c": None,
+            "system_temperature_c": None,
+            "total_power_w": None,
+            "remaining_power_w": None,
+            "uptime_seconds": None,
+            "hostname": None,
+            "mac_address": None,
+            "firmware_version": None,
+            "latest_firmware_version": None,
+            "firmware_upgrading": self._firmware_upgrading,
+            "ports": [],
+        }

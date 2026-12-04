@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import logging
 import re
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.helpers import entity_registry as er
@@ -45,18 +45,18 @@ GDS_BIZ_TRIGGER_TYPES = {
     "quick_key_3_pressed": "Quick Key 3 Pressed",
     "quick_key_4_pressed": "Quick Key 4 Pressed",
     # One trigger per DI port and configured mode, the direction is picked in the UI
-    "di_1_alarm": "Digital Input 1 Alarm Input",
-    "di_1_open_signal": "Digital Input 1 Open Door Signal",
-    "di_1_door_sensor": "Digital Input 1 Door Sensor",
-    "di_1_doorbell": "Digital Input 1 Doorbell Call",
-    "di_2_alarm": "Digital Input 2 Alarm Input",
-    "di_2_open_signal": "Digital Input 2 Open Door Signal",
-    "di_2_door_sensor": "Digital Input 2 Door Sensor",
-    "di_2_doorbell": "Digital Input 2 Doorbell Call",
-    "di_3_alarm": "Digital Input 3 Alarm Input",
-    "di_3_open_signal": "Digital Input 3 Open Door Signal",
-    "di_3_door_sensor": "Digital Input 3 Door Sensor",
-    "di_3_doorbell": "Digital Input 3 Doorbell Call",
+    "di_1_alarm": "DI 1 Alarm Input",
+    "di_1_open_signal": "DI 1 Open Door Signal",
+    "di_1_door_sensor": "DI 1 Door Sensor",
+    "di_1_doorbell": "DI 1 Doorbell Call",
+    "di_2_alarm": "DI 2 Alarm Input",
+    "di_2_open_signal": "DI 2 Open Door Signal",
+    "di_2_door_sensor": "DI 2 Door Sensor",
+    "di_2_doorbell": "DI 2 Doorbell Call",
+    "di_3_alarm": "DI 3 Alarm Input",
+    "di_3_open_signal": "DI 3 Open Door Signal",
+    "di_3_door_sensor": "DI 3 Door Sensor",
+    "di_3_doorbell": "DI 3 Doorbell Call",
 }
 
 GSC_BIZ_TRIGGER_TYPES = {
@@ -129,13 +129,6 @@ def parse_di_report(fields: Mapping[str, Any]) -> tuple[int, int] | None:
 
     A normally closed port (diTriggerMode 1) reports level 1 while idle, so its
     raw diEventState is flipped. Returns None when diEventState is unusable.
-
-    Args:
-        fields: detailMap fields, either nested or exposed at the top level
-
-    Returns:
-        tuple[int, int] | None: (diTriggerMode, logical level) or None
-
     """
     try:
         level = int(fields["diEventState"])
@@ -145,12 +138,10 @@ def parse_di_report(fields: Mapping[str, Any]) -> tuple[int, int] | None:
     try:
         trigger_mode = int(fields.get("diTriggerMode") or 0)
     except (TypeError, ValueError):
-        # An unparsable wiring setting must not mask the reported level
-        trigger_mode = DI_TRIGGER_MODE_NORMALLY_OPEN
+        trigger_mode = 0
 
-    # TEMP: inversion disabled for testing
-    # if trigger_mode == DI_TRIGGER_MODE_NORMALLY_CLOSED:
-    #     level = 1 - level
+    if trigger_mode == DI_TRIGGER_MODE_NORMALLY_CLOSED:
+        level = 1 - level
 
     return trigger_mode, level
 
@@ -166,6 +157,9 @@ GDS_TRIGGER_TYPES = {
     "unauthorized_rfid": "Unauthorized RFID Card/QR Code Access Alarm",
     "abnormal_sound": "Abnormal Sound Alarm",
     "high_temperature": "High Temperature Alarm",
+    "di_1": "Digital Input Alarm 1",
+    "di_2": "Digital Input Alarm 2",
+    "di_3": "Digital Input Alarm 3",
     "sd_card_unavailable": "SD Card Unavailable Alarm",
     "sd_card_formatted": "SD Card Formatted Alarm",
     "safe_room_alarm": "Safe Room Alarm",
@@ -187,8 +181,7 @@ GDS_TRIGGER_TYPES = {
     "door_opened_guest_qrcode": "Door Opened by Guest QR Code",
     "door_opened_touch_pass": "Door Opened by Touch Pass",
     "door_opened_third_party": "Door Opened by Third Party",
-    "door_opened_indoor_unit": "Door Opened by Indoor Unit (Local)",
-    "door_opened_indoor_unit_remote": "Door Opened by Indoor Unit (Remote)",
+    "door_opened_indoor_unit": "Door Opened by Indoor Unit",
     "door_opened_face": "Door Opened by Face Recognition",
     "door_opened_password_face": "Door Opened by Password and Face Recognition",
     "door_opened_card_face": "Door Opened by Card and Face Recognition",
@@ -207,6 +200,7 @@ GDS_ONLY_TRIGGER_TYPES = {
     "safe_room_alarm": "Safe Room Alarm",
     "door_opened_common_password": "Door Opened by Common Password",
     "keypad_error": "Keypad Multiple Input Errors Alarm",
+    "di_3": "Digital Input Alarm 3",
     "door_opened_face": "Door Opened by Face Recognition",
     "door_opened_password_face": "Door Opened by Password and Face Recognition",
     "door_opened_card_face": "Door Opened by Card and Face Recognition",
@@ -229,18 +223,8 @@ GSC_TRIGGER_TYPES = {
 
 GDS_CONDITION_TYPES: dict[str, str] = {}
 
-# Legacy alarm-event DI triggers kept for backward compatibility but hidden from UI
-HIDDEN_TRIGGER_TYPES = {"di_1", "di_2", "di_3"}
-
 # Combined types for backward compatibility
-TRIGGER_TYPES = {
-    **GNS_TRIGGER_TYPES,
-    **GDS_TRIGGER_TYPES,
-    **GSC_TRIGGER_TYPES,
-    "di_1": "Digital Input Alarm 1",
-    "di_2": "Digital Input Alarm 2",
-    "di_3": "Digital Input Alarm 3",
-}
+TRIGGER_TYPES = {**GNS_TRIGGER_TYPES, **GDS_TRIGGER_TYPES, **GSC_TRIGGER_TYPES}
 CONDITION_TYPES = {**GNS_CONDITION_TYPES, **GDS_CONDITION_TYPES}
 
 # GDS event code mapping
@@ -285,12 +269,11 @@ DOOR_ACCESS_TYPE_MAPPING = {
     "door_opened_touch_pass": "14",
     "door_opened_third_party": "15",  # Third-party system unlock (e.g., Home Assistant)
     "door_opened_indoor_unit": "16",
-    "door_opened_indoor_unit_remote": "17",
+    "door_opened_face": "17",
     "door_opened_password_face": "18",
     "door_opened_card_face": "19",
     "door_opened_face_password": "20",
     "door_opened_face_card": "21",
-    "door_opened_face": "22",
 }
 
 # All door access triggers (for easy checking)
@@ -1218,7 +1201,6 @@ __all__ = [
     "GSC_TRIGGER_TYPES",
     "GNS_CONDITION_TYPES",
     "GNS_TRIGGER_TYPES",
-    "HIDDEN_TRIGGER_TYPES",
     "STATUS_CONDITION_TYPES",
     "STATUS_TRIGGER_TYPES",
     "THRESHOLD_TYPES",
@@ -1229,6 +1211,5 @@ __all__ = [
     "EntityMatcher",
     "IndexCalculator",
     "PatternMatcher",
-    # Functions
     "parse_di_report",
 ]

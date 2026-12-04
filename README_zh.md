@@ -2,8 +2,8 @@
 
 [English](README.md) | [简体中文](README_zh.md)
 
-一个功能丰富的 Home Assistant 自定义集成，提供对 Grandstream 设备的支持，包括 GDS 系列门禁设备和
-GNS 系列 NAS 设备。此集成使您能够直接通过 Home Assistant 本地控制和监控您的 Grandstream 设备。
+一个功能丰富的 Home Assistant 自定义集成，提供对 Grandstream 设备的支持，包括 GDS 系列门禁设备、
+GNS 系列 NAS 设备以及 GWN 系列网管交换机。此集成使您能够直接通过 Home Assistant 本地控制和监控您的 Grandstream 设备。
 
 ## 主要功能
 
@@ -11,18 +11,22 @@ GNS 系列 NAS 设备。此集成使您能够直接通过 Home Assistant 本地�
 
 - **GDS372X/GDS373X/GSC356X**: 实时状态监控、通话状态检测、设备控制、门锁功能
 - **GNS5004E/GNS5004R**: 存储监控、系统性能监控、温度检测、设备控制
+- **GWN78xx 交换机**: 支持 PoE/非 PoE 网管交换机，具备端口控制、PoE 功率监控与固件更新
 
 ### 监控指标
 
 - **GDS/GSC 设备**: 电话状态、可用账号、通话状态、振铃状态
 - **GNS 设备**: CPU使用率、内存使用率、存储池状态、磁盘健康状态、网络流量、温度监控
+- **GWN 交换机**: CPU/内存使用率、CPU/系统温度、运行时间、PoE 总/剩余功率、逐端口收发速率与链路速率
 
 ### 设备控制
 
-- **重启设备**: 支持GDS/GSC和GNS设备重启
+- **重启设备**: 支持GDS/GSC、GNS 和 GWN 交换机设备重启
 - **电源管理**: GNS设备睡眠、唤醒、关机功能
 - **摄像头支持**: GDS/GSC设备RTSP流媒体和快照功能
 - **门锁控制**: GDS/GSC设备门锁开关操作
+- **GWN 交换机控制**: 端口启用/禁用、PoE 端口模式控制、PoE 电源循环与客户端封禁，
+  通过开关、服务与固件更新实体实现
 
 ### 集成特性
 
@@ -104,6 +108,16 @@ HA_CONFIG_DIR=/config ./install.sh
    - 密码
    - 可选: 自定义端口
    - 可选: RTSP 流媒体配置 (摄像头功能)
+
+### GWN 交换机配置
+
+1. 确保您的 GWN 交换机与 Home Assistant 连接到同一网络
+2. 在交换机 Web 界面中启用本地 API 访问
+3. 设置过程中，提供：
+   - 设备 IP 地址
+   - 用户名
+   - 密码
+   - 可选: 自定义端口
 
 ### GNS NAS 配置
 

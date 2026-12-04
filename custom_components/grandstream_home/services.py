@@ -8,7 +8,7 @@ import voluptuous as vol
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import config_validation as cv
 
-from .const import DEVICE_TYPE_GDS, DEVICE_TYPE_GNS_NAS, DOMAIN
+from .const import DEVICE_TYPE_GDS, DEVICE_TYPE_GNS_NAS, DEVICE_TYPE_GWN_SWITCH, DOMAIN
 from .utils import DeviceMatcher
 
 _LOGGER = logging.getLogger(__name__)
@@ -272,6 +272,13 @@ SIMPLE_DEVICE_SCHEMA = vol.Schema(
     }
 )
 
+BLOCK_CLIENT_SCHEMA = vol.Schema(
+    {
+        vol.Required("device_id"): cv.string,
+        vol.Required("key"): cv.string,
+    }
+)
+
 
 async def async_setup_services(hass: HomeAssistant) -> bool:
     """Set up services for Grandstream integration."""
@@ -397,6 +404,46 @@ async def async_setup_services(hass: HomeAssistant) -> bool:
         """Handle reset all alarms service."""
         await _call_api_method(call, "reset_all_alarms")
 
+    async def async_block_client(call: ServiceCall) -> None:
+        """Handle block client (MAC filter add) service."""
+        device_id = call.data["device_id"]
+        key = call.data["key"]
+
+        api = api_resolver.get_api_for_device(device_id)
+        if not api:
+            _LOGGER.error("No API instance found for device: %s", device_id)
+            return
+        if not hasattr(api, "mac_filter_batch_add"):
+            _LOGGER.error("Device does not support mac_filter_batch_add (API: %s)", type(api).__name__)
+            return
+
+        _LOGGER.info("Blocking client: device=%s, key=%s", device_id, key)
+        result = await hass.async_add_executor_job(api.mac_filter_batch_add, [key])
+        if result:
+            _LOGGER.info("Client blocked successfully: key=%s", key)
+        else:
+            _LOGGER.error("Failed to block client: key=%s", key)
+
+    async def async_unblock_client(call: ServiceCall) -> None:
+        """Handle unblock client (MAC filter delete) service."""
+        device_id = call.data["device_id"]
+        key = call.data["key"]
+
+        api = api_resolver.get_api_for_device(device_id)
+        if not api:
+            _LOGGER.error("No API instance found for device: %s", device_id)
+            return
+        if not hasattr(api, "mac_filter_delete"):
+            _LOGGER.error("Device does not support mac_filter_delete (API: %s)", type(api).__name__)
+            return
+
+        _LOGGER.info("Unblocking client: device=%s, key=%s", device_id, key)
+        result = await hass.async_add_executor_job(api.mac_filter_delete, key)
+        if result:
+            _LOGGER.info("Client unblocked successfully: key=%s", key)
+        else:
+            _LOGGER.error("Failed to unblock client: key=%s", key)
+
     # Service registration mapping
     services = {
         "unlock_door": (async_unlock_door, UNLOCK_DOOR_SCHEMA),
@@ -405,6 +452,8 @@ async def async_setup_services(hass: HomeAssistant) -> bool:
         "wake_device": (async_wake_device, SIMPLE_DEVICE_SCHEMA),
         "shutdown_device": (async_shutdown_device, SIMPLE_DEVICE_SCHEMA),
         "reset_all_alarms": (async_reset_all_alarms, SIMPLE_DEVICE_SCHEMA),
+        "block_client": (async_block_client, BLOCK_CLIENT_SCHEMA),
+        "unblock_client": (async_unblock_client, BLOCK_CLIENT_SCHEMA),
     }
 
     # Register all services

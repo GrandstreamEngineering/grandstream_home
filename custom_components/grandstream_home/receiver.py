@@ -33,7 +33,6 @@ ALARM_EVENTS = {
     "8": "DI 1",
     "9": "DI 2",
     "10": "DI 3",
-    "21": "Backend Admin Continuous Authentication Failure Alarm",
 }
 
 # Business event types reported with type="biz"
@@ -169,7 +168,9 @@ async def _handle_status_data(
     return result_success
 
 
-async def _handle_alarm_event(hass: HomeAssistant, data: dict[str, Any]) -> None:
+async def _handle_alarm_event(
+    hass: HomeAssistant, data: dict[str, Any]
+) -> None:
     """Handle alarm events.
 
     Args:
@@ -376,7 +377,7 @@ async def _handle_biz_event(
             "timestamp": event_time_ms,
             "datetime": event_time.isoformat(),
             "event_id": item.get("eventId"),
-            "mac": data.get("mac"),  # Include MAC for device-specific automation matching
+            "mac": data.get("mac"),
             "config_entry_id": coordinator.entry_id if coordinator else None,
             "detailMap": detail_map,
             **detail_map,
@@ -416,15 +417,15 @@ async def _handle_biz_event(
 
 async def _handle_command_data(
     hass: HomeAssistant,
-    coordinator: GrandstreamCoordinator | None,
     data: dict[str, Any],
+    coordinator: GrandstreamCoordinator | None = None,
 ) -> dict[str, Any]:
     """Handle command data.
 
     Args:
         hass: Home Assistant instance
-        coordinator: Data update coordinator owning the webhook
         data: Command data
+        coordinator: Data update coordinator used to cache pushed states
 
     Returns:
         dict: Response data
@@ -567,20 +568,20 @@ class GsWebhookCommandReceiver:
     def __init__(
         self,
         hass: HomeAssistant,
-        coordinator: GrandstreamCoordinator | None,
         webhook_id: str,
+        coordinator: GrandstreamCoordinator | None = None,
     ) -> None:
         """Initialize the webhook command receiver.
 
         Args:
             hass: Home Assistant instance
-            coordinator: Data update coordinator used to cache pushed states
             webhook_id: Webhook ID
+            coordinator: Data update coordinator used to cache pushed states
 
         """
         self.hass = hass
-        self.coordinator = coordinator
         self.webhook_id = webhook_id
+        self.coordinator = coordinator
 
     async def async_setup(self) -> None:
         """Set up Webhook."""
@@ -635,7 +636,7 @@ class GsWebhookCommandReceiver:
                     status=400,
                 )
 
-            result = await _handle_command_data(self.hass, self.coordinator, data)
+            result = await _handle_command_data(self.hass, data, self.coordinator)
             return web.json_response(result, status=result["code"])
 
         except (ValueError, KeyError, json.JSONDecodeError, RequestException) as e:

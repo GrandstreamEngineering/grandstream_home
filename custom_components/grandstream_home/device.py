@@ -7,7 +7,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo, format_mac
 
-from .const import DEVICE_TYPE_GDS, DEVICE_TYPE_GNS_NAS, DOMAIN
+from .const import DEVICE_TYPE_GDS, DEVICE_TYPE_GNS_NAS, DEVICE_TYPE_GWN_SWITCH, DOMAIN
 
 
 class GrandstreamDevice:
@@ -173,3 +173,22 @@ class GNSNASDevice(GrandstreamDevice):
             hass, name, unique_id, config_entry_id, device_model, product_model
         )
         self.device_type = DEVICE_TYPE_GNS_NAS
+
+
+class GWNSwitchDevice(GrandstreamDevice):
+    """GWN Switch device."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        name: str,
+        unique_id: str,
+        config_entry_id: str,
+        device_model: str | None = None,
+        product_model: str | None = None,
+    ) -> None:
+        """Initialize the device."""
+        super().__init__(
+            hass, name, unique_id, config_entry_id, device_model, product_model
+        )
+        self.device_type = DEVICE_TYPE_GWN_SWITCH

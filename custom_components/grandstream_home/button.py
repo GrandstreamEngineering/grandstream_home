@@ -2,6 +2,7 @@
 
 import logging
 
+from grandstream_home_api import GWNSwitchAPI
 from homeassistant.components.button import ButtonEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
@@ -10,8 +11,12 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import DOMAIN, GrandstreamConfigEntry
-from .const import DEVICE_TYPE_GDS, DEVICE_TYPE_GNS_NAS
-from .utils import get_device_by_identifier_compat
+from .const import (
+    CONF_PRODUCT_MODEL,
+    DEVICE_TYPE_GDS,
+    DEVICE_TYPE_GNS_NAS,
+    DEVICE_TYPE_GWN_SWITCH,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -33,6 +38,13 @@ async def async_setup_entry(
             GnsWakeButton(coordinator, device),
             GnsShutdownButton(coordinator, device),
         ]
+    elif getattr(device, "device_type", None) == DEVICE_TYPE_GWN_SWITCH:
+        entities = [
+            GwnSwitchRebootButton(coordinator, device),
+        ]
+        # PoE soft reboot only exists on PoE models (model ends in "P").
+        if GWNSwitchAPI.model_supports_poe(config_entry.data.get(CONF_PRODUCT_MODEL)):
+            entities.append(GwnSwitchPoeSoftRebootButton(coordinator, device))
     elif getattr(device, "device_type", None) == DEVICE_TYPE_GDS:
         entities = [
             GrandstreamRebootButton(coordinator, device),
@@ -80,18 +92,17 @@ class GrandstreamBaseButton(CoordinatorEntity, ButtonEntity):
             if not identifiers:
                 return None
 
-            config_entry_id = getattr(self.device, "config_entry_id", None)
-            if not config_entry_id:
-                return None
-
             for identifier in identifiers:
                 if identifier[0] != DOMAIN:
                     continue
 
                 # Get device registry
                 device_registry = dr.async_get(self.hass)
-                device = get_device_by_identifier_compat(
-                    device_registry, (DOMAIN, identifier[1]), config_entry_id
+                entry_id = getattr(self.device, "config_entry_id", None)
+                if not entry_id:
+                    continue
+                device = device_registry.async_get_device_by_identifier(
+                    (DOMAIN, identifier[1]), entry_id
                 )
                 if device:
                     return device.id
@@ -304,3 +315,65 @@ class GdsResetTamperButton(GrandstreamBaseButton):
         if api and hasattr(api, "reset_all_alarms"):
             _LOGGER.info("Resetting all alarms for device: %s", self.device.name)
             await self._safe_api_call(api.reset_all_alarms, "reset alarms")
+
+
+class GwnSwitchRebootButton(GrandstreamBaseButton):
+    """GWN Switch reboot button."""
+
+    def __init__(self, coordinator, device) -> None:
+        """Initialize the reboot button."""
+        super().__init__(coordinator, device)
+        self._attr_unique_id = f"{device.unique_id}_reboot"
+        self._attr_has_entity_name = True
+        self._attr_translation_key = "reboot"
+        self._attr_entity_category = EntityCategory.CONFIG
+        self._attr_device_info = device.device_info
+        self._attr_icon = "mdi:restart"
+
+    @property
+    def available(self) -> bool:
+        """Return if entity is available.
+
+        Driven purely by whether the last coordinator update succeeded (the
+        device answered with code 0). It does not depend on the
+        ``connect_status`` string, which only describes management state.
+        """
+        return bool(self.coordinator.data) and self.coordinator.last_update_success
+
+    async def async_press(self) -> None:
+        """Handle the button press - reboot switch."""
+        api = self._get_api_instance()
+        if api and hasattr(api, "reboot"):
+            _LOGGER.info("Rebooting GWN Switch: %s", self.device.name)
+            await self._safe_api_call(api.reboot, "reboot switch")
+
+
+class GwnSwitchPoeSoftRebootButton(GrandstreamBaseButton):
+    """GWN Switch PoE soft reboot (power cycle) button."""
+
+    def __init__(self, coordinator, device) -> None:
+        """Initialize the PoE soft reboot button."""
+        super().__init__(coordinator, device)
+        self._attr_unique_id = f"{device.unique_id}_poe_soft_reboot"
+        self._attr_has_entity_name = True
+        self._attr_translation_key = "poe_soft_reboot"
+        self._attr_entity_category = EntityCategory.CONFIG
+        self._attr_device_info = device.device_info
+        self._attr_icon = "mdi:flash"
+
+    @property
+    def available(self) -> bool:
+        """Return if entity is available.
+
+        Driven purely by whether the last coordinator update succeeded (the
+        device answered with code 0). It does not depend on the
+        ``connect_status`` string, which only describes management state.
+        """
+        return bool(self.coordinator.data) and self.coordinator.last_update_success
+
+    async def async_press(self) -> None:
+        """Handle the button press - PoE soft reboot."""
+        api = self._get_api_instance()
+        if api and hasattr(api, "poe_soft_reboot"):
+            _LOGGER.info("PoE soft reboot for GWN Switch: %s", self.device.name)
+            await self._safe_api_call(api.poe_soft_reboot, "PoE soft reboot")

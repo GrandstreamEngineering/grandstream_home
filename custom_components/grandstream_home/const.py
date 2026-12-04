@@ -39,6 +39,15 @@ CONF_FIRMWARE_VERSION = "firmware_version"  # Firmware version from discovery
 DEVICE_TYPE_GDS = "GDS"
 DEVICE_TYPE_GSC = "GSC"
 DEVICE_TYPE_GNS_NAS = "GNS"
+DEVICE_TYPE_GWN_SWITCH = "GWN_SWITCH"
+DEVICE_TYPE_GWN_ROUTER = "GWN_ROUTER"
+DEVICE_TYPE_GWN_AP = "GWN_AP"
+
+# GWN device default username
+DEFAULT_USERNAME_GWN = "admin"
+
+# GWN Switch client blocking configuration
+CONF_BLOCK_CLIENT = "block_client"
 
 # Device Product Models
 PRODUCT_GDS3725 = "GDS3725"
@@ -183,6 +192,7 @@ DEVICE_FEATURES: dict[str, dict[str, Any]] = {
         "has_duress_alarm": False,
         "has_anti_tamper": True,
         "has_person_stay_alarm": True,
+
     },
     PRODUCT_GDS3730: {
         "has_doorbell_key": True,
@@ -207,7 +217,7 @@ DEVICE_FEATURES: dict[str, dict[str, Any]] = {
     },
     PRODUCT_GDS3732: {
         "has_doorbell_key": True,
-        "has_admin_key": True,
+        "has_admin_key": False,
         "has_quick_key": False,
         "door_count": 2,
         "has_rtsp": True,
@@ -245,6 +255,7 @@ DEVICE_FEATURES: dict[str, dict[str, Any]] = {
         "has_duress_alarm": False,
         "has_anti_tamper": True,
         "has_person_stay_alarm": False,
+        "has_admin_auth_failure_alarm": False,
     },
     PRODUCT_GSC3565: {
         "has_doorbell_key": False,
@@ -295,6 +306,15 @@ DEFAULT_DEVICE_FEATURES = {
 DEVICE_ACTIONS_MAP = {
     "GDS": ["reboot_device"],
     "GNS": ["reboot_device", "sleep_device", "wake_device", "shutdown_device"],
+    "GWN_SWITCH": ["reboot_device"],
+}
+
+# GWN Switch device features
+GWN_SWITCH_FEATURES = {
+    "has_poe": True,
+    "has_port_control": True,
+    "has_mac_filter": True,
+    "has_firmware_update": True,
 }
 
 # SIP registration status mapping
@@ -312,4 +332,6 @@ INTEGRATION_VERSION = "1.0.0"
 
 # Coordinator settings
 COORDINATOR_UPDATE_INTERVAL = 10  # seconds - How often to poll device status
+COORDINATOR_GWN_SWITCH_UPDATE_INTERVAL = 30  # seconds - GWN Switch polling interval
+COORDINATOR_GWN_SWITCH_FIRMWARE_CHECK_EVERY = 1  # firmware check every poll (testing)
 COORDINATOR_ERROR_THRESHOLD = 3  # Max consecutive errors before marking unavailable

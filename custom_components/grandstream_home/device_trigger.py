@@ -24,7 +24,6 @@ from .automation_patterns import (
     GDS_TRIGGER_TYPES,
     GNS_TRIGGER_TYPES,
     GSC_TRIGGER_TYPES,
-    HIDDEN_TRIGGER_TYPES,
     TRIGGER_TYPES,
     AutomationConditionChecker,
     AutomationTypeClassifier,
@@ -140,6 +139,7 @@ async def async_get_triggers(
     if not has_di_3:
         triggers_to_remove.extend(
             [
+                "di_3",
                 "di_3_alarm",
                 "di_3_open_signal",
                 "di_3_door_sensor",
@@ -238,7 +238,6 @@ async def async_get_triggers(
             CONF_TYPE: trigger_type,
         }
         for trigger_type in valid_triggers
-        if trigger_type not in HIDDEN_TRIGGER_TYPES
     ]
 
 
@@ -295,7 +294,7 @@ def _build_trigger_data(
             "device_id": device_id,
             "entity_id": entity_id,
             "type": trigger_type,
-            "description": TRIGGER_TYPES[trigger_type],
+            "description": trigger_type,
             "value": state_value,
         }
     }
@@ -473,7 +472,7 @@ def _build_gds_trigger_data(
             "domain": DOMAIN,
             "device_id": device_id,
             "type": trigger_type,
-            "description": TRIGGER_TYPES[trigger_type],
+            "description": trigger_type,
             "timestamp": event_data.get("timestamp"),
             "datetime": event_data.get("datetime"),
             "info": event_data.get("info"),
