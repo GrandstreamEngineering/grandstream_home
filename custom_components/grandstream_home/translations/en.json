@@ -1,145 +1,427 @@
 {
-  "config": {
-    "flow_title": "{name}",
-    "step": {
-      "user": {
-        "title": "Add Grandstream Device",
-        "description": "Please enter your device information",
-        "data": {
-          "host": "IP Address",
-          "name": "Device Name",
-          "device_type": "Device Type"
+    "config": {
+        "abort": {
+            "already_configured": "Device is already configured",
+            "already_in_progress": "Configuration flow is already in progress",
+            "missing_data": "Missing required data",
+            "not_grandstream_device": "Not a Grandstream device",
+            "reauth_entry_not_found": "Reauthentication entry not found",
+            "reauth_successful": "Reauthentication successful",
+            "reconfigure_successful": "Reconfiguration successful"
         },
-        "data_description": {
-          "device_type": "Select device type: GDS (Access Control Device) or GNS (Network Storage)"
-        }
-      },
-      "auth": {
-        "title": "Device Authentication",
-        "description": "Please enter authentication information for {host}\nDevice Type: {device_type}\nDefault Username: {username}",
-        "data": {
-          "username": "Username",
-          "password": "Admin Password",
-          "port": "Port",
-          "rtsp_enable": "Enable RTSP",
-          "rtsp_username": "RTSP Username",
-          "rtsp_password": "RTSP Password"
+        "error": {
+            "cannot_connect": "Connection failed",
+            "ha_control_disabled": "Failed to add. Please enable Home Assistant control in the device web interface",
+            "invalid_auth": "Authentication failed",
+            "invalid_host": "Invalid host address",
+            "invalid_port": "Invalid port number",
+            "missing_rtsp_credentials": "When enabling RTSP, a username and password are required.",
+            "reauth_successful": "Reauthentication successful",
+            "unknown": "Unknown Error"
         },
-        "data_description": {
-          "username": "Device Login Username",
-          "password": "Device Administrator Password",
-          "rtsp_enable": "Enable RTSP video stream",
-          "rtsp_username": "RTSP Authentication Username (optional)",
-          "rtsp_password": "RTSP Authentication Password (optional)"
+        "flow_title": "{name}",
+        "step": {
+            "auth": {
+                "data": {
+                    "password": "Admin Password",
+                    "port": "Port",
+                    "rtsp_enable": "Enable RTSP",
+                    "rtsp_password": "RTSP Password",
+                    "rtsp_username": "RTSP Username",
+                    "username": "Username",
+                    "verify_ssl": "Verify SSL Certificate"
+                },
+                "data_description": {
+                    "password": "Device Administrator Password",
+                    "port": "Port number for device communication",
+                    "rtsp_enable": "Enable RTSP video stream",
+                    "rtsp_password": "RTSP Authentication Password (optional)",
+                    "rtsp_username": "RTSP Authentication Username (optional)",
+                    "username": "Device Login Username",
+                    "verify_ssl": "Enable SSL certificate verification (recommended for devices with valid certificates)"
+                },
+                "description": "Please enter authentication information for {host}\nDevice Model: {device_model}\nDefault Username: {username}",
+                "title": "Device Authentication"
+            },
+            "confirm": {
+                "description": "Do you want to add {name} to Home Assistant?",
+                "title": "Confirm Adding Device"
+            },
+            "reauth_confirm": {
+                "data": {
+                    "password": "Admin Password",
+                    "username": "Username"
+                },
+                "data_description": {
+                    "password": "Device administrator password",
+                    "username": "Device login username"
+                },
+                "description": "Please enter new credentials for {host}\nDevice Model: {device_model}",
+                "title": "Reauthenticate Device"
+            },
+            "reconfigure": {
+                "data": {
+                    "host": "IP Address",
+                    "password": "Admin Password",
+                    "port": "Port",
+                    "rtsp_enable": "Enable RTSP",
+                    "rtsp_password": "RTSP Password",
+                    "rtsp_username": "RTSP Username",
+                    "username": "Username",
+                    "verify_ssl": "Verify SSL Certificate"
+                },
+                "data_description": {
+                    "host": "IP address or hostname of the device",
+                    "password": "Device administrator password",
+                    "port": "Port number for device communication",
+                    "rtsp_enable": "Enable RTSP video stream",
+                    "rtsp_password": "RTSP authentication password (optional)",
+                    "rtsp_username": "RTSP authentication username (optional)",
+                    "username": "Device login username",
+                    "verify_ssl": "Enable SSL certificate verification (recommended for devices with valid certificates)"
+                },
+                "description": "Update configuration for {name}\nDevice Model: {device_model}",
+                "title": "Reconfigure Device"
+            },
+            "user": {
+                "data": {
+                    "device_type": "Device Type",
+                    "host": "IP Address",
+                    "name": "Device Name"
+                },
+                "data_description": {
+                    "device_type": "Select device type: GDS (Access Control Device) or GNS (Network Storage)",
+                    "host": "IP address or hostname of the device",
+                    "name": "Friendly name for the device"
+                },
+                "description": "Please enter your device information",
+                "title": "Add Grandstream Device"
+            }
         }
-      },
-      "confirm": {
-        "title": "Confirm Adding Device",
-        "description": "Do you want to add {name} to Home Assistant?"
-      }
     },
-    "error": {
-      "cannot_connect": "Connection failed",
-      "invalid_auth": "Authentication failed",
-      "unknown": "Unknown Error",
-      "missing_rtsp_credentials": "When enabling RTSP, a username and password are required."
+    "device_automation": {
+        "action_type": {
+            "reboot_device": "Restart",
+            "shutdown_device": "Shut Down",
+            "sleep_device": "Sleep",
+            "wake_device": "Wake Up"
+        },
+        "condition_type": {
+            "cpu_temperature_above": "CPU Temperature Exceeds Threshold",
+            "cpu_usage_above": "CPU Usage Exceeds Threshold",
+            "disk_abnormal": "Disk Status Abnormal",
+            "disk_temperature_above": "Disk Temperature Exceeds Threshold",
+            "fan_abnormal": "Fan Status Abnormal",
+            "memory_usage_above": "Memory Usage Exceeds Threshold",
+            "pool_abnormal": "Storage Pool Status Abnormal",
+            "pool_usage_above": "Storage Pool Usage Exceeds Threshold",
+            "system_temperature_above": "System Temperature Exceeds Threshold"
+        },
+        "trigger_type": {
+            "abnormal_sound": "Abnormal Sound Alarm",
+            "admin_auth_failure": "Backend Admin Continuous Authentication Failure Alarm",
+            "admin_key_pressed": "Admin Key Pressed",
+            "call_key_pressed": "Call Button Pressed",
+            "cpu_high_usage": "CPU High Usage",
+            "cpu_temperature_above": "CPU Temperature Exceeds Threshold",
+            "cpu_usage_above": "CPU Usage Exceeds Threshold",
+            "di_1": "Digital Input Alarm 1",
+            "di_1_alarm": "DI 1 Alarm Input",
+            "di_1_door_sensor": "DI 1 Door Sensor",
+            "di_1_doorbell": "DI 1 Doorbell Call",
+            "di_1_open_signal": "DI 1 Open Door Signal",
+            "di_2": "Digital Input Alarm 2",
+            "di_2_alarm": "DI 2 Alarm Input",
+            "di_2_door_sensor": "DI 2 Door Sensor",
+            "di_2_doorbell": "DI 2 Doorbell Call",
+            "di_2_open_signal": "DI 2 Open Door Signal",
+            "di_3": "Digital Input Alarm 3",
+            "di_3_alarm": "DI 3 Alarm Input",
+            "di_3_door_sensor": "DI 3 Door Sensor",
+            "di_3_doorbell": "DI 3 Doorbell Call",
+            "di_3_open_signal": "DI 3 Open Door Signal",
+            "disk_abnormal": "Disk Status Abnormal",
+            "disk_error": "Disk Error/Failure",
+            "disk_offline": "Disk Offline",
+            "disk_temperature_above": "Disk Temperature Exceeds Threshold",
+            "door_close_timeout": "Door Close Timeout Alarm",
+            "door_opened_any": "Door Opened (Any Method)",
+            "door_opened_ble": "Door Opened by Bluetooth",
+            "door_opened_card_face": "Door Opened by Card and Face Recognition",
+            "door_opened_card_password": "Door Opened by Card and Password",
+            "door_opened_common_password": "Door Opened by Common Password",
+            "door_opened_face": "Door Opened by Face Recognition",
+            "door_opened_face_card": "Door Opened by Face Recognition and Card",
+            "door_opened_face_password": "Door Opened by Face Recognition and Password",
+            "door_opened_forced": "Door Opened by Force",
+            "door_opened_guest_qrcode": "Door Opened by Guest QR Code",
+            "door_opened_http": "Door Opened by HTTP",
+            "door_opened_indoor_unit": "Door Opened by Indoor Unit",
+            "door_opened_nfc": "Door Opened by NFC",
+            "door_opened_password_face": "Door Opened by Password and Face Recognition",
+            "door_opened_personal_password": "Door Opened by Personal Password",
+            "door_opened_pin": "Door Opened by PIN Code",
+            "door_opened_qrcode": "Door Opened by QR Code",
+            "door_opened_remote": "Door Opened Remotely",
+            "door_opened_rfid": "Door Opened by RFID Card",
+            "door_opened_sip": "Door Opened by SIP Call",
+            "door_opened_temp_password": "Door Opened by Temporary Password",
+            "door_opened_third_party": "Door Opened by Third Party",
+            "door_opened_touch_pass": "Door Opened by Touch Pass",
+            "doorbell_pressed": "Doorbell Pressed",
+            "fan_abnormal": "Fan Status Abnormal",
+            "high_temperature": "High Temperature Alarm",
+            "hostage": "Duress Alarm",
+            "keypad_error": "Repeated Password Error Alarm",
+            "memory_high_usage": "Memory High Usage",
+            "memory_usage_above": "Memory Usage Exceeds Threshold",
+            "non_scheduled_access": "Exceeded Access Time Limit Alarm",
+            "personnel_intrusion": "Intrusion/Loitering Alarm",
+            "phone_busy": "Phone Status Busy",
+            "phone_ringing": "Phone Status Ringing",
+            "pool_abnormal": "Storage Pool Status Abnormal",
+            "pool_degraded": "Storage Pool Degraded",
+            "pool_full": "Storage Pool Full",
+            "pool_usage_above": "Storage Pool Usage Exceeds Threshold",
+            "power_insufficient": "Power Insufficient Alarm",
+            "quick_key_1_pressed": "Quick Key 1 Pressed",
+            "quick_key_2_pressed": "Quick Key 2 Pressed",
+            "quick_key_3_pressed": "Quick Key 3 Pressed",
+            "quick_key_4_pressed": "Quick Key 4 Pressed",
+            "remote_unlock_wrong_password": "Remote Unlock Wrong Password Alarm",
+            "safe_room_alarm": "Safe Room Alarm",
+            "sd_card_formatted": "SD Card Formatted Alarm",
+            "sd_card_unavailable": "SD Card Unavailable Alarm",
+            "system_high_temp": "System High Temperature",
+            "system_temperature_above": "System Temperature Exceeds Threshold",
+            "tamper": "Tamper Alarm",
+            "unauthorized_rfid": "Unauthorized RFID Card/QR Code Access Alarm"
+        }
     },
-    "abort": {
-      "already_configured": "Device is already configured"
+    "entity": {
+        "binary_sensor": {
+            "di": {
+                "name": "DI {index}"
+            }
+        },
+        "button": {
+            "poe_soft_reboot": {
+                "name": "PoE Soft Reboot"
+            },
+            "reboot": {
+                "name": "Restart"
+            },
+            "reset_all_alarms": {
+                "name": "Reset All Alarms"
+            },
+            "shutdown": {
+                "name": "Shut Down"
+            },
+            "sleep": {
+                "name": "Sleep"
+            },
+            "wake": {
+                "name": "Wake Up"
+            }
+        },
+        "event": {
+            "admin_key": {
+                "name": "Admin Key"
+            },
+            "call_key": {
+                "name": "Call Button"
+            },
+            "doorbell": {
+                "name": "Doorbell Key"
+            },
+            "quick_key": {
+                "name": "Quick Key {index}"
+            }
+        },
+        "sensor": {
+            "cpu_temperature": {
+                "name": "CPU Temperature"
+            },
+            "cpu_usage": {
+                "name": "CPU Usage"
+            },
+            "device_status": {
+                "name": "Device Status",
+                "state": {
+                    "account_locked": "Account Locked",
+                    "auth_failed": "Authentication Failed",
+                    "ha_control_disabled": "HA Control Disabled",
+                    "offline": "Offline",
+                    "online": "Online",
+                    "unknown": "Unknown"
+                }
+            },
+            "disk_size": {
+                "name": "Disk {index} Size"
+            },
+            "disk_status": {
+                "name": "Disk {index} Status"
+            },
+            "disk_temperature": {
+                "name": "Disk {index} Temperature"
+            },
+            "fan_mode": {
+                "name": "Fan Mode"
+            },
+            "fan_status": {
+                "name": "Fan {index} Status"
+            },
+            "memory_usage_percent": {
+                "name": "Memory Usage"
+            },
+            "memory_used_gb": {
+                "name": "Memory Used"
+            },
+            "network_download_speed": {
+                "name": "Network Download Speed"
+            },
+            "network_upload_speed": {
+                "name": "Network Upload Speed"
+            },
+            "pool_size": {
+                "name": "Storage Pool {index} Size"
+            },
+            "pool_status": {
+                "name": "Storage Pool {index} Status"
+            },
+            "pool_usage": {
+                "name": "Storage Pool {index} Usage"
+            },
+            "port_link_speed": {
+                "name": "Port {port_name} Link Speed"
+            },
+            "port_poe_power": {
+                "name": "Port {port_name} PoE Power"
+            },
+            "port_receive_rate": {
+                "name": "Port {port_name} Receive Rate"
+            },
+            "port_transmit_rate": {
+                "name": "Port {port_name} Transmit Rate"
+            },
+            "remaining_power": {
+                "name": "Remaining Power"
+            },
+            "sip_registration_status": {
+                "name": "Account {account_id}"
+            },
+            "system_temperature": {
+                "name": "System Temperature"
+            },
+            "system_uptime": {
+                "name": "System Uptime"
+            },
+            "total_power": {
+                "name": "Total Consumption Power"
+            }
+        },
+        "switch": {
+            "block_client": {
+                "name": "Blocked {mac_address}"
+            },
+            "port_enable": {
+                "name": "Port {port_name} Enable"
+            },
+            "port_poe": {
+                "name": "Port {port_name} PoE"
+            }
+        },
+        "update": {
+            "firmware_update": {
+                "name": "Firmware"
+            }
+        }
+    },
+    "exceptions": {
+        "firmware_install_failed": {
+            "message": "Firmware upgrade failed"
+        },
+        "firmware_install_no_api": {
+            "message": "Unable to reach the device API for firmware upgrade"
+        }
+    },
+    "options": {
+        "step": {
+            "init": {
+                "data": {
+                    "block_client": "Network access controlled clients"
+                },
+                "data_description": {
+                    "block_client": "Select clients whose network access you want to control via switches."
+                },
+                "title": "GWN Switch Options"
+            }
+        }
+    },
+    "services": {
+        "reboot_device": {
+            "description": "Restart the device.",
+            "fields": {
+                "device_id": {
+                    "description": "The device to restart.",
+                    "name": "Device"
+                }
+            },
+            "name": "Restart"
+        },
+        "reset_all_alarms": {
+            "description": "Reset all alarms on a GDS device.",
+            "fields": {
+                "device_id": {
+                    "description": "The GDS device to reset alarms on.",
+                    "name": "Device"
+                }
+            },
+            "name": "Reset all alarms"
+        },
+        "shutdown_device": {
+            "description": "Shut down the NAS.",
+            "fields": {
+                "device_id": {
+                    "description": "The device to shut down.",
+                    "name": "Device"
+                }
+            },
+            "name": "Shut Down"
+        },
+        "sleep_device": {
+            "description": "Put the NAS into sleep mode.",
+            "fields": {
+                "device_id": {
+                    "description": "The device to put to sleep.",
+                    "name": "Device"
+                }
+            },
+            "name": "Sleep"
+        },
+        "unlock_door": {
+            "description": "Unlock a door on a GDS device using secure three-step authentication.",
+            "fields": {
+                "device_id": {
+                    "description": "The GDS device to control.",
+                    "name": "Device"
+                },
+                "door_id": {
+                    "description": "Which door to unlock (0=all doors, 1=door 1, 2=door 2).",
+                    "name": "Door ID"
+                }
+            },
+            "name": "Unlock door"
+        },
+        "wake_device": {
+            "description": "Wake up the NAS from sleep mode.",
+            "fields": {
+                "device_id": {
+                    "description": "The device to wake up.",
+                    "name": "Device"
+                }
+            },
+            "name": "Wake Up"
+        }
     }
-  },
-  "device_automation": {
-    "trigger_type": {
-      "personnel_intrusion": "Personnel Loitering/Intrusion Alarm",
-      "hostage": "Duress Alarm",
-      "tamper": "Tamper Alarm",
-      "keypad_error": "Keypad Input Error Alarm",
-      "non_scheduled_access": "Unscheduled Access Alarm",
-      "unauthorized_rfid": "Unauthorized RFID Card Access Alarm",
-      "abnormal_sound": "Abnormal Sound Alarm",
-      "high_temperature": "High Temperature Alarm",
-      "di_1": "DI 1",
-      "di_2": "DI 2",
-      "di_3": "DI 3",
-      "disk_error": "Disk Error/Failure",
-      "disk_offline": "Disk Offline",
-      "pool_degraded": "Storage Pool Degraded",
-      "pool_full": "Storage Pool Full",
-      "fan_abnormal": "Fan Status Abnormal",
-      "system_high_temp": "System High Temperature",
-      "cpu_high_usage": "CPU High Usage",
-      "memory_high_usage": "Memory High Usage",
-      "cpu_usage_above": "CPU Usage Exceeds Threshold",
-      "memory_usage_above": "Memory Usage Exceeds Threshold",
-      "system_temperature_above": "System Temperature Exceeds Threshold",
-      "cpu_temperature_above": "CPU Temperature Exceeds Threshold",
-      "disk_temperature_above": "Disk Temperature Exceeds Threshold",
-      "pool_usage_above": "Storage Pool Usage Exceeds Threshold",
-      "disk_abnormal": "Disk Status Abnormal",
-      "pool_abnormal": "Storage Pool Status Abnormal"
-    },
-    "action_type": {
-      "reboot_device": "Restart",
-      "sleep_device": "Sleep",
-      "wake_device": "Wake Up",
-      "shutdown_device": "Shut Down"
-    },
-    "condition_type": {
-      "cpu_usage_above": "CPU Usage Exceeds Threshold",
-      "memory_usage_above": "Memory Usage Exceeds Threshold",
-      "disk_temperature_above": "Disk Temperature Exceeds Threshold",
-      "cpu_temperature_above": "CPU Temperature Exceeds Threshold",
-      "system_temperature_above": "System Temperature Exceeds Threshold",
-      "pool_usage_above": "Storage Pool Usage Exceeds Threshold",
-      "fan_abnormal": "Fan Status Abnormal",
-      "disk_abnormal": "Disk Status Abnormal",
-      "pool_abnormal": "Storage Pool Status Abnormal"
-    }
-  },
-  "services": {
-    "reboot_device": {
-      "name": "Restart",
-      "description": "Restart."
-    },
-    "sleep_device": {
-      "name": "Sleep",
-      "description": "Put the NAS into sleep mode."
-    },
-    "wake_device": {
-      "name": "Wake Up",
-      "description": "Wake up the NAS from sleep mode."
-    },
-    "shutdown_device": {
-      "name": "Shut Down",
-      "description": "Shut down the NAS."
-    }
-  },
-  "entity": {
-    "button": {
-      "reboot": { "name": "Restart" },
-      "sleep": { "name": "Sleep" },
-      "wake": { "name": "Wake Up" },
-      "shutdown": { "name": "Shut Down" }
-    },
-    "sensor": {
-      "device_status": { "name": "Device Status" },
-      "cpu_usage": { "name": "CPU Usage" },
-      "memory_used_gb": { "name": "Memory Used" },
-      "memory_usage_percent": { "name": "Memory Usage" },
-      "system_temperature": { "name": "System Temperature" },
-      "cpu_temperature": { "name": "CPU Temperature" },
-      "system_uptime": { "name": "System Uptime" },
-      "network_upload_speed": { "name": "Network Upload Speed" },
-      "network_download_speed": { "name": "Network Download Speed" },
-      "fan_mode": { "name": "Fan Mode" },
-      "fan_status": { "name": "Fan {index} Status" },
-      "disk_temperature": { "name": "Disk {index} Temperature" },
-      "disk_status": { "name": "Disk {index} Status" },
-      "disk_size": { "name": "Disk {index} Size" },
-
-      "pool_size": { "name": "Storage Pool {index} Size" },
-      "pool_usage": { "name": "Storage Pool {index} Usage" },
-      "pool_status": { "name": "Storage Pool {index} Status" }
-    }
-  }
 }

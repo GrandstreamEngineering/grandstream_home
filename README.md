@@ -3,27 +3,33 @@
 [English](README.md) | [简体中文](README_zh.md)
 
 A powerful Home Assistant custom integration that provides comprehensive support for Grandstream devices,
-including GDS series door access devices and GNS series NAS devices. This integration enables local control
-and monitoring of your Grandstream devices directly through Home Assistant.
+including GDS series door access devices, GNS series NAS devices and GWN series managed network switches.
+This integration enables local control and monitoring of your Grandstream devices directly through Home Assistant.
 
 ## Key Features
 
 ### Device Support
 
-- **GDS372X**: Real-time status monitoring, call status detection, device control
+- **GDS372X/GDS373X/GSC356X**: Real-time status monitoring, call status detection, device control, door lock functionality
 - **GNS5004E/GNS5004R**: Storage monitoring, system performance monitoring, temperature detection, device control
+- **GWN78xx Switches**: Managed PoE/non-PoE network switches with port control, PoE power monitoring and firmware update
 
 ### Monitoring Metrics
 
-- **GDS Devices**: Phone status, available accounts, call status, ringing status
+- **GDS/GSC Devices**: Phone status, available accounts, call status, ringing status
 - **GNS Devices**: CPU usage, memory usage, storage pool status, disk health status, network traffic,
   temperature monitoring
+- **GWN Switches**: CPU/memory usage, CPU/system temperature, uptime, PoE total/remaining power, per-port
+  receive/transmit rate and link speed
 
 ### Device Control
 
-- **Reboot Device**: Support for GDS and GNS device reboot
+- **Reboot Device**: Support for GDS/GSC, GNS and GWN Switch device reboot
 - **Power Management**: GNS device sleep, wake, shutdown functions
-- **Camera Support**: GDS device RTSP streaming and snapshot functionality
+- **Camera Support**: GDS/GSC device RTSP streaming and snapshot functionality
+- **Door Lock Control**: GDS/GSC device door lock and unlock operations
+- **GWN Switch Control**: Port enable/disable, PoE port mode control, PoE power cycling and blocked-client
+  management via switches, services and a firmware update entity
 
 ### Integration Features
 
@@ -31,6 +37,9 @@ and monitoring of your Grandstream devices directly through Home Assistant.
 - **Camera Integration**: RTSP stream support for compatible devices
 - **Device Actions**: Control devices, custom device automations and services
 - **Automatic Discovery**: Local network automatic device detection (Zeroconf)
+- **Digital Input Monitoring**: DI port states for alarm input, open door signal, door sensor and
+  doorbell call
+- **Event Entities**: Key press events (doorbell key, admin key, quick keys) for automations
 
 ## Installation Methods
 
@@ -104,6 +113,16 @@ HA_CONFIG_DIR=/config ./install.sh
    - Optional: Custom port
    - Optional: RTSP streaming configuration (camera functionality)
 
+### GWN Switch Configuration
+
+1. Ensure your GWN switch is connected to the same network as Home Assistant
+2. Enable local API access in the switch web interface
+3. During setup, provide:
+   - Device IP address
+   - Username
+   - Password
+   - Optional: Custom port
+
 ### GNS NAS Configuration
 
 1. Ensure your GNS is connected to the same network as Home Assistant
@@ -135,7 +154,7 @@ If automatic discovery doesn't work properly, you can manually configure devices
 
 ## Entities and Sensors
 
-### GDS Device Sensors
+### GDS/GSC Device Sensors
 
 - **Phone Status**: Displays current device status
   - `unknown` - Unknown
@@ -144,6 +163,19 @@ If automatic discovery doesn't work properly, you can manually configure devices
   - `busy` - Call in progress
   - `preview` - Call preview
   - `ringing` - Ringing
+
+### Digital Input Sensors (GDS)
+
+- **Digital Input 1/2/3**: Binary sensors reflecting each DI port state; the device class follows
+  the port mode configured on the device
+  - Alarm Signal → Problem / OK
+  - Open Door Signal → Open / Closed
+  - Door Status Signal → Open / Closed
+  - Doorbell Call Signal → Detected / Clear
+
+### Event Entities (GDS/GSC)
+
+- **Key Events**: Doorbell key, admin key and quick key presses are exposed as event entities
 
 ### GNS Sensors
 
@@ -157,9 +189,9 @@ If automatic discovery doesn't work properly, you can manually configure devices
 
 ## Button Controls
 
-### GDS Device Buttons
+### GDS/GSC Device Buttons
 
-- **Reboot Device**: Reboot GDS device
+- **Reboot Device**: Reboot GDS/GSC device
 
 ### GNS Device Buttons
 
@@ -168,9 +200,17 @@ If automatic discovery doesn't work properly, you can manually configure devices
 - **Wake Device**: Wake GNS from sleep state
 - **Shutdown Device**: Safely shutdown GNS
 
+## Lock Controls
+
+### GDS/GSC Device Locks
+
+- **Door 1 Lock**: Control and monitor Door 1 lock status
+- **Door 2 Lock**: Control and monitor Door 2 lock status
+- **Auto-lock**: Automatic re-lock after unlock (timing controlled by device)
+
 ## Camera Support
 
-### GDS Camera Functionality
+### GDS/GSC Camera Functionality
 
 - **RTSP Streaming**
 - **Snapshot Functionality**
@@ -181,12 +221,13 @@ The integration provides the following services:
 
 ### Grandstream Home Services
 
+- `grandstream_home.unlock_door`: Unlock a specific door on GDS/GSC devices
 - `grandstream_home.reboot_device`: Reboot a Grandstream device
 - `grandstream_home.sleep_device`: Put a GNS device to sleep
 - `grandstream_home.wake_device`: Wake up a sleeping GNS device
 - `grandstream_home.shutdown_device`: Shutdown a GNS device
 
-### Camera Functionality (for GDS devices)
+### Camera Functionality (for GDS/GSC devices)
 
 The integration provides FFmpeg-based RTSP streaming support, mainly for image capture and streaming display
 

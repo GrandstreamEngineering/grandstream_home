@@ -7,16 +7,21 @@
     "camera",
     "stream",
     "ffmpeg",
+    "lock",
     "webhook"
   ],
   "documentation": "https://github.com/GrandstreamEngineering/grandstream_home/blob/main/README.md",
   "integration_type": "device",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/GrandstreamEngineering/grandstream_home/issues",
-  "requirements": ["cryptography>=41.0.0", "requests>=2.31.0"],
-  "version": "1.0.0",
+  "requirements": ["grandstream-home-api>=0.1.9"],
+  "version": "1.0.2",
   "zeroconf": [
-    { "type": "_https._tcp.local.", "name": "gds*" },
+    { "type": "_https._tcp.local.", "name": "gds_*" },
+    { "type": "_https._tcp.local.", "name": "gsc_*" },
+    { "type": "_https._tcp.local.", "name": "Grandstream GWN*" },
+    { "type": "_https._tcp.local.", "name": "gwn*" },
+    { "type": "_gwn_controller._udp.local.", "name": "*" },
     { "type": "_device-info._tcp.local.", "name": "*" }
   ]
 }

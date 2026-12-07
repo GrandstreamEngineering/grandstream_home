@@ -2,26 +2,31 @@
 
 [English](README.md) | [简体中文](README_zh.md)
 
-一个功能丰富的 Home Assistant 自定义集成，提供对 Grandstream 设备的支持，包括 GDS 系列门禁设备和
-GNS 系列 NAS 设备。此集成使您能够直接通过 Home Assistant 本地控制和监控您的 Grandstream 设备。
+一个功能丰富的 Home Assistant 自定义集成，提供对 Grandstream 设备的支持，包括 GDS 系列门禁设备、
+GNS 系列 NAS 设备以及 GWN 系列网管交换机。此集成使您能够直接通过 Home Assistant 本地控制和监控您的 Grandstream 设备。
 
 ## 主要功能
 
 ### 设备支持
 
-- **GDS372X**: 实时状态监控、通话状态检测、设备控制
+- **GDS372X/GDS373X/GSC356X**: 实时状态监控、通话状态检测、设备控制、门锁功能
 - **GNS5004E/GNS5004R**: 存储监控、系统性能监控、温度检测、设备控制
+- **GWN78xx 交换机**: 支持 PoE/非 PoE 网管交换机，具备端口控制、PoE 功率监控与固件更新
 
 ### 监控指标
 
-- **GDS 设备**: 电话状态、可用账号、通话状态、振铃状态
+- **GDS/GSC 设备**: 电话状态、可用账号、通话状态、振铃状态
 - **GNS 设备**: CPU使用率、内存使用率、存储池状态、磁盘健康状态、网络流量、温度监控
+- **GWN 交换机**: CPU/内存使用率、CPU/系统温度、运行时间、PoE 总/剩余功率、逐端口收发速率与链路速率
 
 ### 设备控制
 
-- **重启设备**: 支持GDS和GNS设备重启
+- **重启设备**: 支持GDS/GSC、GNS 和 GWN 交换机设备重启
 - **电源管理**: GNS设备睡眠、唤醒、关机功能
-- **摄像头支持**: GDS设备RTSP流媒体和快照功能
+- **摄像头支持**: GDS/GSC设备RTSP流媒体和快照功能
+- **门锁控制**: GDS/GSC设备门锁开关操作
+- **GWN 交换机控制**: 端口启用/禁用、PoE 端口模式控制、PoE 电源循环与客户端封禁，
+  通过开关、服务与固件更新实体实现
 
 ### 集成特性
 
@@ -29,6 +34,8 @@ GNS 系列 NAS 设备。此集成使您能够直接通过 Home Assistant 本地�
 - **摄像头集成**: 支持兼容设备的 RTSP 流
 - **设备操作**: 控制设备、自定义设备自动化和服务
 - **自动发现**: 本地网络自动设备检测 (Zeroconf)
+- **数字输入监控**: DI 端口状态（报警信号、开门信号、门状态信号、门铃呼叫信号）
+- **事件实体**: 按键事件（门铃键、管理键、快捷键）用于自动化
 
 ## 安装方法
 
@@ -102,6 +109,16 @@ HA_CONFIG_DIR=/config ./install.sh
    - 可选: 自定义端口
    - 可选: RTSP 流媒体配置 (摄像头功能)
 
+### GWN 交换机配置
+
+1. 确保您的 GWN 交换机与 Home Assistant 连接到同一网络
+2. 在交换机 Web 界面中启用本地 API 访问
+3. 设置过程中，提供：
+   - 设备 IP 地址
+   - 用户名
+   - 密码
+   - 可选: 自定义端口
+
 ### GNS NAS 配置
 
 1. 确保您的 GNS 与 Home Assistant 连接到同一网络
@@ -133,7 +150,7 @@ HA_CONFIG_DIR=/config ./install.sh
 
 ## 实体和传感器
 
-### GDS 设备传感器
+### GDS/GSC 设备传感器
 
 - **电话状态**: 显示设备当前状态
   - `unknown` - 未知
@@ -142,6 +159,18 @@ HA_CONFIG_DIR=/config ./install.sh
   - `busy` - 通话中
   - `preview` - 通话预览
   - `ringing` - 振铃
+
+### 数字输入传感器 (GDS)
+
+- **数字输入 1/2/3**: 反映各 DI 端口状态的二进制传感器，设备类别跟随端口配置的模式
+  - 报警信号 → Problem / OK
+  - 开门信号 → Open / Closed
+  - 门状态信号 → Open / Closed
+  - 门铃呼叫信号 → Detected / Clear
+
+### 事件实体 (GDS/GSC)
+
+- **按键事件**: 门铃键、管理键、快捷键的按下事件以事件实体形式提供
 
 ### GNS 传感器
 
@@ -155,9 +184,9 @@ HA_CONFIG_DIR=/config ./install.sh
 
 ## 按钮控制
 
-### GDS 设备按钮
+### GDS/GSC 设备按钮
 
-- **重启设备**: 重启 GDS 设备
+- **重启设备**: 重启 GDS/GSC 设备
 
 ### GNS 设备按钮
 
@@ -166,9 +195,17 @@ HA_CONFIG_DIR=/config ./install.sh
 - **唤醒设备**: 从睡眠状态唤醒 GNS
 - **关闭设备**: 安全关闭 GNS
 
+## 门锁控制
+
+### GDS/GSC 设备门锁
+
+- **门锁 1**: 控制和监控门锁 1 的状态
+- **门锁 2**: 控制和监控门锁 2 的状态
+- **自动上锁**: 解锁后自动重新上锁（时间由设备控制）
+
 ## 摄像头支持
 
-### GDS 摄像头功能
+### GDS/GSC 摄像头功能
 
 - **RTSP 流媒体**
 - **快照功能**
@@ -179,12 +216,13 @@ HA_CONFIG_DIR=/config ./install.sh
 
 ### Grandstream 家庭服务
 
+- `grandstream_home.unlock_door`: 解锁 GDS/GSC 设备的指定门锁
 - `grandstream_home.reboot_device`: 重启 Grandstream 设备
 - `grandstream_home.sleep_device`: 使 GNS 设备进入睡眠状态
 - `grandstream_home.wake_device`: 唤醒睡眠中的 GNS 设备
 - `grandstream_home.shutdown_device`: 关闭 GNS 设备
 
-### 摄像头功能（适用于GDS设备）
+### 摄像头功能（适用于GDS/GSC设备）
 
 集成提供基于FFmpeg的RTSP流媒体支持，主要用于图像抓取和流媒体显示
 
