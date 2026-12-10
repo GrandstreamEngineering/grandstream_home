@@ -158,9 +158,11 @@ If automatic discovery doesn't work properly, you can manually configure devices
   - Door Status Signal → Open / Closed
   - Doorbell Call Signal → Detected / Clear
 
-### Event Entities (GDS/GSC)
+### Event Entities (GDS)
 
 - **Key Events**: Doorbell key, admin key and quick key presses are exposed as event entities
+
+> Note: The digital input sensors, key event entities and digital input device triggers described above currently require GDS373X firmware support. GDS372X/GSC356X firmware support for these features is planned for the 2027 release.
 
 ### GNS Sensors
 
