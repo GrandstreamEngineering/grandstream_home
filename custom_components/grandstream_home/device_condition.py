@@ -32,6 +32,7 @@ from .automation_patterns import (
     PatternMatcher,
 )
 from .const import DEVICE_TYPE_GDS, DEVICE_TYPE_GNS_NAS, DOMAIN
+from .utils import get_config_entry_ids_compat
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -74,9 +75,10 @@ class DeviceConditionProvider:
         device_type = None
         device = device_registry.async_get(device_id)
 
-        if device and hasattr(device, "config_entries"):
+        entry_ids = get_config_entry_ids_compat(device)
+        if entry_ids:
             domain_data = self.hass.data.get(DOMAIN, {})
-            for entry_id in device.config_entries:
+            for entry_id in entry_ids:
                 entry_data = domain_data.get(entry_id)
                 if isinstance(entry_data, dict) and "device_type" in entry_data:
                     device_type = entry_data.get("device_type")

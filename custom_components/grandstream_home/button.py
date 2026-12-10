@@ -11,6 +11,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import DOMAIN, GrandstreamConfigEntry
 from .const import DEVICE_TYPE_GDS, DEVICE_TYPE_GNS_NAS
+from .utils import get_device_by_identifier_compat
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -79,14 +80,18 @@ class GrandstreamBaseButton(CoordinatorEntity, ButtonEntity):
             if not identifiers:
                 return None
 
+            config_entry_id = getattr(self.device, "config_entry_id", None)
+            if not config_entry_id:
+                return None
+
             for identifier in identifiers:
                 if identifier[0] != DOMAIN:
                     continue
 
                 # Get device registry
                 device_registry = dr.async_get(self.hass)
-                device = device_registry.async_get_device(
-                    identifiers={(DOMAIN, identifier[1])}
+                device = get_device_by_identifier_compat(
+                    device_registry, (DOMAIN, identifier[1]), config_entry_id
                 )
                 if device:
                     return device.id

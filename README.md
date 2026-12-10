@@ -10,7 +10,7 @@ and monitoring of your Grandstream devices directly through Home Assistant.
 
 ### Device Support
 
-- **GDS372X/GSC356X**: Real-time status monitoring, call status detection, device control, door lock functionality
+- **GDS372X/GDS373X/GSC356X**: Real-time status monitoring, call status detection, device control, door lock functionality
 - **GNS5004E/GNS5004R**: Storage monitoring, system performance monitoring, temperature detection, device control
 
 ### Monitoring Metrics
@@ -32,6 +32,9 @@ and monitoring of your Grandstream devices directly through Home Assistant.
 - **Camera Integration**: RTSP stream support for compatible devices
 - **Device Actions**: Control devices, custom device automations and services
 - **Automatic Discovery**: Local network automatic device detection (Zeroconf)
+- **Digital Input Monitoring**: DI port states for alarm input, open door signal, door sensor and
+  doorbell call
+- **Event Entities**: Key press events (doorbell key, admin key, quick keys) for automations
 
 ## Installation Methods
 
@@ -145,6 +148,21 @@ If automatic discovery doesn't work properly, you can manually configure devices
   - `busy` - Call in progress
   - `preview` - Call preview
   - `ringing` - Ringing
+
+### Digital Input Sensors (GDS)
+
+- **Digital Input 1/2/3**: Binary sensors reflecting each DI port state; the device class follows
+  the port mode configured on the device
+  - Alarm Signal → Problem / OK
+  - Open Door Signal → Open / Closed
+  - Door Status Signal → Open / Closed
+  - Doorbell Call Signal → Detected / Clear
+
+### Event Entities (GDS)
+
+- **Key Events**: Doorbell key, admin key and quick key presses are exposed as event entities
+
+> Note: The digital input sensors, key event entities and digital input device triggers described above currently require GDS373X firmware support. GDS372X/GSC356X firmware support for these features is planned for the 2027 release.
 
 ### GNS Sensors
 
