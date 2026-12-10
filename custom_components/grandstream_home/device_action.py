@@ -9,6 +9,7 @@ import voluptuous as vol
 
 from homeassistant.const import CONF_DEVICE_ID, CONF_DOMAIN, CONF_TYPE
 from homeassistant.core import Context, HomeAssistant
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType, TemplateVarsType
 
 from .const import DEVICE_ACTIONS_MAP, DOMAIN
@@ -36,11 +37,9 @@ ACTION_SERVICE_MAP = {
 }
 
 # Action schemas
-BASIC_ACTION_SCHEMA = vol.Schema(
+BASIC_ACTION_SCHEMA = cv.DEVICE_ACTION_BASE_SCHEMA.extend(
     {
         vol.Required(CONF_TYPE): vol.In(ACTION_TYPES),
-        vol.Required(CONF_DEVICE_ID): str,
-        vol.Required(CONF_DOMAIN): vol.Equal(DOMAIN),
     }
 )
 
