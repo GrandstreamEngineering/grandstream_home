@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import logging
+from dataclasses import dataclass
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -25,9 +25,10 @@ from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import GrandstreamConfigEntry
-from .const import DEVICE_TYPE_GNS_NAS, DOMAIN
+from .const import CONF_DEVICE_TYPE, DEVICE_TYPE_GNS_NAS, DEVICE_TYPE_UCM, DOMAIN
 from .coordinator import GrandstreamCoordinator
 from .device import GrandstreamDevice
+from .ucm_sensor import async_setup_ucm_sensors
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -411,6 +412,9 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up sensors from a config entry."""
+    if config_entry.data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_UCM:
+        async_setup_ucm_sensors(config_entry.runtime_data["ucm"], async_add_entities)
+        return
     coordinator = hass.data[DOMAIN][config_entry.entry_id]["coordinator"]
     device = hass.data[DOMAIN][config_entry.entry_id]["device"]
 

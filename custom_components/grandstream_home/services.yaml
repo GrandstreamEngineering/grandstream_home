@@ -59,3 +59,51 @@ reset_all_alarms:
         device:
           integration: grandstream_home
           manufacturer: Grandstream
+
+ucm_dial_extension:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: grandstream_home
+    caller:
+      required: true
+      selector:
+        text:
+    callee:
+      required: true
+      selector:
+        text:
+
+ucm_transfer_call:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: grandstream_home
+    source_extension:
+      required: true
+      selector:
+        text:
+    destination_extension:
+      required: true
+      selector:
+        text:
+
+ucm_multicast_page:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: grandstream_home
+    caller:
+      required: true
+      selector:
+        text:
+    paging_group:
+      required: true
+      selector:
+        text:

@@ -5,6 +5,8 @@
 一个功能丰富的 Home Assistant 自定义集成，提供对 Grandstream 设备的支持，包括 GDS 系列门禁设备和
 GNS 系列 NAS 设备。此集成使您能够直接通过 Home Assistant 本地控制和监控您的 Grandstream 设备。
 
+UCM630x 电话交换机配置、监控及测试说明：[UCM630x 指南（英文）](docs/ucm.md)。
+
 ## 主要功能
 
 ### 设备支持

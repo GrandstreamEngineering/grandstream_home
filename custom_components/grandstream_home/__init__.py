@@ -7,7 +7,6 @@ from datetime import datetime
 from typing import Any
 
 from grandstream_home_api import GDSPhoneAPI, GNSNasAPI
-
 from homeassistant.components import webhook
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, Platform
@@ -35,6 +34,7 @@ from .const import (
     DEFAULT_PORT,
     DEVICE_TYPE_GDS,
     DEVICE_TYPE_GNS_NAS,
+    DEVICE_TYPE_UCM,
     DOMAIN,
 )
 from .coordinator import GrandstreamCoordinator
@@ -42,6 +42,7 @@ from .device import GDSDevice, GNSNASDevice
 from .error import GrandstreamHAControlDisabledError
 from .receiver import GsWebhookCommandReceiver, GsWebhookStatusReceiver
 from .services import async_setup_services
+from .ucm import async_setup_ucm, async_unload_ucm
 from .utils import decrypt_password, generate_unique_id, get_device_by_identifier_compat
 
 _LOGGER = logging.getLogger(__name__)
@@ -384,6 +385,8 @@ def _set_device_network_info(
 
 async def async_setup_entry(hass: HomeAssistant, entry: GrandstreamConfigEntry) -> bool:
     """Set up Grandstream Home integration."""
+    if entry.data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_UCM:
+        return await async_setup_ucm(hass, entry)
     try:
         _LOGGER.debug("Starting integration initialization: %s", entry.entry_id)
 
@@ -734,6 +737,8 @@ async def async_unload_entry(
     hass: HomeAssistant, entry: GrandstreamConfigEntry
 ) -> bool:
     """Unload config entry."""
+    if entry.data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_UCM:
+        return await async_unload_ucm(hass, entry)
     # Get device type and API instance before unloading
     device_type = entry.data.get(CONF_DEVICE_TYPE, DEVICE_TYPE_GDS)
     api = _get_api_from_hass_data(hass, entry.entry_id)
@@ -760,6 +765,9 @@ async def async_remove_entry(
     We use it to trigger a re-discovery for manually added devices, ensuring they
     appear in the discovery list after deletion (similar to discovered devices).
     """
+    if entry.data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_UCM:
+        return
+
     # Only trigger re-discovery for manually added devices (not discovered)
     # Discovered devices already have discovery_keys and will be re-discovered
     # automatically by zeroconf/dhcp via signal_discovered_config_entry_removed

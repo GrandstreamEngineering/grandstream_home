@@ -17,7 +17,10 @@
             "invalid_port": "无效的端口号",
             "missing_rtsp_credentials": "启用 RTSP 时需要提供用户名和密码",
             "reauth_successful": "重新认证成功",
-            "unknown": "未知错误"
+            "unknown": "未知错误",
+            "unsupported_ucm": "需要具有序列号的 UCM630x PBX",
+            "wrong_ucm": "PBX 序列号与配置不匹配",
+            "invalid_snmp": "无法获取 SNMPv3 监控数据，请检查账户和网络连接"
         },
         "flow_title": "{name}",
         "step": {
@@ -90,12 +93,33 @@
                     "name": "设备名称"
                 },
                 "data_description": {
-                    "device_type": "选择设备类型: GDS (门禁设备) 或 GNS (网络存储)",
+                    "device_type": "GDS（门禁）、GSC（门口机）、GNS（网络存储）或 UCM（电话交换机）",
                     "host": "设备的IP地址或主机名",
                     "name": "设备的友好名称"
                 },
                 "description": "请输入您的设备信息",
                 "title": "添加 Grandstream 设备"
+            },
+            "ucm_auth": {
+                "title": "Grandstream UCM API",
+                "description": "请使用专用的 HTTPS API 账户。可选的 SNMPv3 健康监控需要只读 SHA/AES-128 账户。呼叫控制服务默认禁用。",
+                "data": {
+                    "host": "PBX IP 地址",
+                    "port": "HTTPS API 端口",
+                    "username": "API 用户名",
+                    "password": "API 密码",
+                    "verify_ssl": "验证 TLS 证书",
+                    "ucm_call_control": "启用本地呼叫服务",
+                    "ucm_snmp": "启用 SNMPv3 诊断",
+                    "ucm_snmp_port": "SNMP 端口",
+                    "ucm_snmp_user": "SNMPv3 用户名",
+                    "ucm_snmp_auth": "SNMPv3 认证密码",
+                    "ucm_snmp_priv": "SNMPv3 加密密码",
+                    "ucm_push": "启用实验性 PBX 实时事件监控"
+                },
+                "data_description": {
+                    "ucm_push": "可选 WebSocket 通知；不可用时继续轮询。"
+                }
             }
         }
     },
@@ -363,6 +387,60 @@
                 }
             },
             "name": "唤醒"
+        },
+        "ucm_dial_extension": {
+            "name": "拨打内部分机",
+            "description": "连接两个已注册的内部分机。",
+            "fields": {
+                "device_id": {
+                    "name": "UCM PBX",
+                    "description": "Grandstream UCM 设备。"
+                },
+                "caller": {
+                    "name": "主叫分机",
+                    "description": "主叫分机"
+                },
+                "callee": {
+                    "name": "被叫分机",
+                    "description": "被叫分机"
+                }
+            }
+        },
+        "ucm_transfer_call": {
+            "name": "转移本地呼叫",
+            "description": "转移本地分机的唯一已连接通道。",
+            "fields": {
+                "device_id": {
+                    "name": "UCM PBX",
+                    "description": "Grandstream UCM 设备。"
+                },
+                "source_extension": {
+                    "name": "源分机",
+                    "description": "源分机"
+                },
+                "destination_extension": {
+                    "name": "目标分机",
+                    "description": "目标分机"
+                }
+            }
+        },
+        "ucm_multicast_page": {
+            "name": "开始组播寻呼",
+            "description": "从本地分机启动现有的组播寻呼组。",
+            "fields": {
+                "device_id": {
+                    "name": "UCM PBX",
+                    "description": "Grandstream UCM 设备。"
+                },
+                "caller": {
+                    "name": "主叫分机",
+                    "description": "主叫分机"
+                },
+                "paging_group": {
+                    "name": "组播寻呼组",
+                    "description": "组播寻呼组"
+                }
+            }
         }
     }
 }

@@ -17,7 +17,10 @@
             "invalid_port": "Invalid port number",
             "missing_rtsp_credentials": "When enabling RTSP, a username and password are required.",
             "reauth_successful": "Reauthentication successful",
-            "unknown": "Unknown Error"
+            "unknown": "Unknown Error",
+            "unsupported_ucm": "Expected a UCM630x PBX with a serial number",
+            "wrong_ucm": "The PBX serial number does not match this entry",
+            "invalid_snmp": "Unable to read SNMPv3 health metrics; verify account and network access"
         },
         "flow_title": "{name}",
         "step": {
@@ -90,12 +93,37 @@
                     "name": "Device Name"
                 },
                 "data_description": {
-                    "device_type": "Select device type: GDS (Access Control Device) or GNS (Network Storage)",
+                    "device_type": "GDS (access), GSC (door station), GNS (storage), or UCM (PBX)",
                     "host": "IP address or hostname of the device",
                     "name": "Friendly name for the device"
                 },
                 "description": "Please enter your device information",
                 "title": "Add Grandstream Device"
+            },
+            "ucm_auth": {
+                "title": "Grandstream UCM API",
+                "description": "Use a dedicated HTTPS API account configured under Integrations > API Configuration > HTTPS API Settings (New). Optional SNMPv3 health monitoring requires a read-only SHA/AES-128 account. Call-control services are disabled by default.",
+                "data": {
+                    "host": "PBX IP address",
+                    "port": "HTTPS API port",
+                    "username": "API username",
+                    "password": "API password",
+                    "verify_ssl": "Verify TLS certificate",
+                    "ucm_call_control": "Enable local call services",
+                    "ucm_snmp": "Enable SNMPv3 diagnostics",
+                    "ucm_snmp_port": "SNMP port",
+                    "ucm_snmp_user": "SNMPv3 username",
+                    "ucm_snmp_auth": "SNMPv3 authentication passphrase",
+                    "ucm_snmp_priv": "SNMPv3 privacy passphrase",
+                    "ucm_push": "Enable experimental live PBX event monitoring"
+                },
+                "data_description": {
+                    "verify_ssl": "Keep enabled for a trusted certificate; disabling verification is only appropriate on a trusted isolated LAN.",
+                    "ucm_call_control": "Allow explicitly targeted local call initiation and transfer. Does not change incoming call handling.",
+                    "ucm_snmp_auth": "SHA authentication passphrase (8 or more characters). Leave blank on reconfigure to retain existing value.",
+                    "ucm_snmp_priv": "AES-128 privacy passphrase (8 or more characters). Leave blank on reconfigure to retain existing value.",
+                    "ucm_push": "Optional WebSocket notifications; HTTP polling continues if unavailable. Disable until tested on your firmware."
+                }
             }
         }
     },
@@ -363,6 +391,60 @@
                 }
             },
             "name": "Wake Up"
+        },
+        "ucm_dial_extension": {
+            "name": "Dial local extension",
+            "description": "Connect two registered local extensions.",
+            "fields": {
+                "device_id": {
+                    "name": "UCM PBX",
+                    "description": "Grandstream UCM device."
+                },
+                "caller": {
+                    "name": "Calling extension",
+                    "description": "Calling extension"
+                },
+                "callee": {
+                    "name": "Called extension",
+                    "description": "Called extension"
+                }
+            }
+        },
+        "ucm_transfer_call": {
+            "name": "Transfer local call",
+            "description": "Transfer a local extension's single connected channel.",
+            "fields": {
+                "device_id": {
+                    "name": "UCM PBX",
+                    "description": "Grandstream UCM device."
+                },
+                "source_extension": {
+                    "name": "Source extension",
+                    "description": "Source extension"
+                },
+                "destination_extension": {
+                    "name": "Destination extension",
+                    "description": "Destination extension"
+                }
+            }
+        },
+        "ucm_multicast_page": {
+            "name": "Start multicast page",
+            "description": "Initiate a configured multicast paging group from a local extension.",
+            "fields": {
+                "device_id": {
+                    "name": "UCM PBX",
+                    "description": "Grandstream UCM device."
+                },
+                "caller": {
+                    "name": "Calling extension",
+                    "description": "Calling extension"
+                },
+                "paging_group": {
+                    "name": "Multicast paging group",
+                    "description": "Multicast paging group"
+                }
+            }
         }
     }
 }

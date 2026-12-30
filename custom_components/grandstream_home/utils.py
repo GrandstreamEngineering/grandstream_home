@@ -491,6 +491,13 @@ class DeviceTypeResolver:
             )
             return None
 
+        # UCM automations use standard entity triggers and dedicated services.
+        if any(
+            domain == DOMAIN and identifier.startswith("ucm_")
+            for domain, identifier in device.identifiers
+        ):
+            return None
+
         # Get device type
         device_type = get_device_type(self.hass, device)
 

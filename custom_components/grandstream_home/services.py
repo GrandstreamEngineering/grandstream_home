@@ -200,6 +200,12 @@ class APIResolver:
             _LOGGER.error("Device not found: %s, using first available API", device_id)
             return apis[0] if apis else None
 
+        if any(
+            domain == DOMAIN and identifier.startswith("ucm_")
+            for domain, identifier in device.identifiers
+        ):
+            return None
+
         # Validate device belongs to integration
         if not self._device_matcher.validate_device_for_integration(device):
             _LOGGER.error(
