@@ -39,6 +39,29 @@ def integer(value: Any) -> int | None:
     return number if number >= 0 else None
 
 
+def resource_percentage(value: Any, *, allow_bare: bool = False) -> float | None:
+    """Parse explicit percentages, or bare numbers on validated firmware."""
+    if not isinstance(value, str):
+        return None
+    raw = value.strip()
+    if raw.endswith("%"):
+        raw = raw[:-1].strip()
+    elif not allow_bare:
+        return None
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", raw):
+        return None
+    parsed = float(raw)
+    return parsed if 0 <= parsed <= 100 else None
+
+
+def bare_resource_percentages(info: dict) -> bool:
+    """Scope the bare percentage format to the hardware tested so far."""
+    return (
+        str(info.get("product-model", "")).split(" ")[0].upper() == "UCM6301"
+        and info.get("prog-version") == "1.0.35.20"
+    )
+
+
 def uptime(value: Any) -> int | None:
     if not isinstance(value, str):
         return None
@@ -121,6 +144,7 @@ class UCMSensor(CoordinatorEntity[UCMCoordinator], SensorEntity):
             self._attr_state_class = SensorStateClass.MEASUREMENT
         if percentage:
             self._attr_native_unit_of_measurement = PERCENTAGE
+            self._attr_suggested_display_precision = 1
         if duration:
             self._attr_device_class = SensorDeviceClass.DURATION
             self._attr_native_unit_of_measurement = UnitOfTime.SECONDS
@@ -289,13 +313,18 @@ def async_setup_ucm_sensors(
                 )
             )
     if coordinator.snmp:
+        bare_percentages = bare_resource_percentages(coordinator.info)
         for key in OIDS:
 
             def metric(d, key=key):
                 raw = (d.get("snmp") or {}).get(key)
                 if key.startswith("calls_") or key == "concurrent_calls":
                     return integer(raw)
-                return raw
+                if key in ("disk_usage", "memory_usage", "cpu_load"):
+                    explicit = resource_percentage(raw)
+                    if explicit is not None:
+                        return f"{explicit:.1f}%"
+                return raw if raw != "" else None
 
             sensors.append(
                 UCMSensor(
@@ -304,25 +333,28 @@ def async_setup_ucm_sensors(
                     key.replace("_", " ").capitalize(),
                     metric,
                     diagnostic=True,
+                    enabled_default=not (
+                        key == "disk_usage"
+                        or (bare_percentages and key in ("memory_usage", "cpu_load"))
+                    ),
                 )
             )
         for key in ("disk_usage", "memory_usage", "cpu_load"):
 
             def percent(d, key=key):
                 raw = (d.get("snmp") or {}).get(key)
-                if not isinstance(raw, str) or not raw.strip().endswith("%"):
-                    return None
-                try:
-                    parsed = float(raw.strip()[:-1])
-                except ValueError:
-                    return None
-                return parsed if 0 <= parsed <= 100 else None
+                return resource_percentage(
+                    raw,
+                    allow_bare=bare_percentages and key in ("memory_usage", "cpu_load"),
+                )
 
             sensors.append(
                 UCMSensor(
                     coordinator,
                     f"snmp_{key}_percent",
-                    key.replace("_", " ").capitalize() + " (%)",
+                    "CPU usage (%)"
+                    if key == "cpu_load"
+                    else key.replace("_", " ").capitalize() + " (%)",
                     percent,
                     diagnostic=True,
                     percentage=True,

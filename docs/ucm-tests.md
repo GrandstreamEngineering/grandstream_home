@@ -18,5 +18,34 @@ polling/push cache clearing; manual setup, reauthentication and serial identity
 checks; sensor/binary sensor creation; direct entry setup/unload, admin service
 and local-target restrictions; existing GDS/GSC/GNS manual setup route
 regressions. WebSocket request matching and notification reduction use
-synthetic messages. Firmware integration, push cookie negotiation, media
-and paging behavior require hardware validation before upstream merge.
+synthetic messages. Resource-unit parsing, precision and firmware guards are
+covered using synthetic values; the bare CPU/memory interpretation was based
+on the UCM6301 dashboard and SNMP comparison. Vendor confirmation of this
+format across other firmware versions is requested.
+
+## Hardware validation (read-only)
+
+Tested with UCM6301 hardware revision V1.2C, firmware 1.0.35.20, and Home
+Assistant 2026.12.4 using the custom HACS beta. All examples in the test suite
+are synthetic; no private configuration, call logs, device identifiers,
+credentials, network addresses, screenshots, or real extension/trunk names
+are included in this report.
+
+| Area | Result |
+| --- | --- |
+| HTTPS API login, model/firmware, uptime | Verified on hardware |
+| Extension inventory, names, registration status and voicemail fields | Verified on hardware |
+| VoIP/analog trunk inventory and names | Verified on hardware |
+| Connected call / unbridged channel counts with Call Control API permission | Zero-call idle state verified; active-call transition pending |
+| SNMPv3 SHA/AES-128 read-only authPriv, resource metrics and counters | Verified on hardware |
+| SNMP trunk name matching | Verified on analog and SIP trunks; Available, Registered and Unmonitored states observed |
+| Reconfigure, credential reuse and stable existing entries | Verified on hardware and in automated tests |
+| WebSocket negotiation, event payload variations, reconnect | Synthetic tests only; vendor hardware validation requested |
+| Call initiation, transfer and multicast paging | Synthetic tests only; explicitly opt-in, not tested on a live system |
+| Other UCM63xx hardware/firmware; GDS/GSC/GNS physical devices | Not hardware tested; legacy manual routing is covered by automated tests |
+
+The contributor tested monitoring only; no call-control configuration or live
+call action was changed by the integration. Vendor validation should exercise
+active call and voicemail transitions, push authentication and subscriptions,
+network loss/recovery, controlled internal calls and paging, and broader
+hardware/firmware compatibility before promoting optional features.

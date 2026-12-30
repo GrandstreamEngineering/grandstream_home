@@ -44,7 +44,7 @@ only when the error changes or the monitored source recovers.
 | Source | Available entities / behavior |
 | --- | --- |
 | HTTPS API, every 30 seconds | API connectivity, firmware information, uptime, extension inventory and per-extension status with registration, ringing, in-call and voicemail attributes (when returned), connected calls, unbridged channel count, VoIP and analog trunk inventories |
-| Optional SNMPv3 | CPU load, memory and disk utilization as vendor strings (additional percentage sensors only where values explicitly contain a percent), hardware version, LAN/WAN status, concurrent calls, total/internal/inbound/outbound/answered/failed/busy/unanswered call counters, trunk registration status where the unique trunk name can be matched |
+| Optional SNMPv3 | CPU, memory and disk usage (numeric percentage sensors for explicit percentages and tested bare CPU/memory values; raw diagnostics retained), hardware version, LAN/WAN status, concurrent calls, total/internal/inbound/outbound/answered/failed/busy/unanswered call counters, trunk registration status where the unique trunk name can be matched |
 | Optional WebSocket | Push connection status, extension and voicemail updates, trunk changes, sanitized call channel events, PBX registration/call/meeting/parking/queue counts, trunk totals, dynamic defense/Fail2ban/backup/sync/cleanup settings, external capacity reports, LAN/WAN/heartbeat/other physical interfaces, analog ports, USB/SD presence, power/PoE and HA-pair status |
 
 Each extension is represented as a device linked to the PBX, named for its
@@ -84,8 +84,14 @@ sensor indicates that failure. Push-only fields are unavailable until a
 notification arrives. They are cleared when the WebSocket disconnects. A
 successful poll does not mean every phone or trunk is online.
 
-The vendor defines the SNMP CPU field as load average, so the integration does
-not treat an unqualified number as a CPU percentage. Unanswered-call counts
+The vendor guide describes the SNMP CPU field as load average, but UCM6301
+firmware 1.0.35.20 presents CPU and memory as percentages on its dashboard
+and emits bare numeric strings via SNMP. For this firmware/model, the
+integration interprets those values as percentages (range 0–100); for other
+firmware, an explicit percent sign is required pending vendor confirmation.
+The numeric sensors use one decimal place for display, retaining full precision
+for history. Redundant raw disk and known-format CPU/memory diagnostics are
+disabled by default on new installations; existing registry choices remain. Unanswered-call counts
 are aggregate PBX statistics, not a guaranteed count of missed inbound calls.
 The published UCM APIs do not document NAS-style disk SMART/fan/pool health,
 device temperature, or a safe reboot/power action. These metrics/actions are

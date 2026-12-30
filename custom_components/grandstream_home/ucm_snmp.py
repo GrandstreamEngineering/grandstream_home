@@ -1,8 +1,8 @@
 """Optional read-only UCM630x SNMPv3 resource and call counters.
 
 Vendor OIDs: https://documentation.grandstream.com/knowledge-base/ip-pbx-snmp-guide/
-No community-based or unencrypted fallback. CPU is documented as load average,
-so only label it as percent when the device explicitly returns a percent value.
+No community-based or unencrypted fallback. Resource-unit normalization is
+performed in the sensor platform, based on the observed firmware format.
 """
 
 from __future__ import annotations

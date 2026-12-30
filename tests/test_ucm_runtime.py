@@ -567,3 +567,39 @@ async def test_reconfigure_reuses_password_only_for_same_connection(local_hass, 
             )
             == "test-secret"
         )
+
+
+@pytest.mark.parametrize(
+    ("value", "allow_bare", "expected"),
+    [
+        ("2.714146%", False, 2.714146),
+        ("40", True, 40),
+        ("9", True, 9),
+        ("40", False, None),
+        ("101", True, None),
+        ("-1%", True, None),
+        ("NaN%", True, None),
+        ("0", True, 0),
+        ("100%", False, 100),
+        ("12 MB", True, None),
+        (None, True, None),
+    ],
+)
+def test_resource_percentage(value, allow_bare, expected):
+    from custom_components.grandstream_home.ucm_sensor import resource_percentage
+
+    assert resource_percentage(value, allow_bare=allow_bare) == expected
+
+
+def test_bare_resource_percentage_only_for_tested_firmware():
+    from custom_components.grandstream_home.ucm_sensor import bare_resource_percentages
+
+    assert bare_resource_percentages(
+        {"product-model": "UCM6301 V1.2C", "prog-version": "1.0.35.20"}
+    )
+    assert not bare_resource_percentages(
+        {"product-model": "UCM6302", "prog-version": "1.0.35.20"}
+    )
+    assert not bare_resource_percentages(
+        {"product-model": "UCM6301", "prog-version": "1.0.36.1"}
+    )

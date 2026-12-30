@@ -120,6 +120,20 @@ HA_CONFIG_DIR=/config ./install.sh
    - Password
    - Optional: Custom port
 
+### UCM630x IP PBX Configuration
+
+1. Enable **HTTPS API Settings (New)** on the PBX and create a dedicated API
+   account with only the permissions needed for monitoring.
+2. In Home Assistant, add Grandstream Home manually and select **UCM**. Enter
+   the PBX address, HTTPS API port (default 8089), username and password.
+3. Once basic monitoring is confirmed, use Reconfigure to add optional
+   read-only SNMPv3 diagnostics. Experimental live events and local call
+   services remain disabled unless explicitly selected.
+
+See the [UCM setup and monitoring guide](docs/ucm.md) for permissions, supported
+entities, troubleshooting, privacy, and rollback instructions, and the
+[validation matrix](docs/ucm-tests.md) for live-tested and pending features.
+
 ### Automatic Discovery (Zeroconf)
 
 The integration supports automatic discovery functionality:
@@ -135,7 +149,7 @@ If automatic discovery doesn't work properly, you can manually configure devices
 2. Search for "Grandstream Home Integration"
 3. In the configuration interface, select "Manual Configuration"
 4. Enter the following information:
-   - **Device Type**: Select GDS or GNS
+   - **Device Type**: Select GDS, GSC, GNS or UCM
    - **Device IP Address**: Device's IP address on the local network
 5. Click "Submit" to proceed with the next configuration step
 
