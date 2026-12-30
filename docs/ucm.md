@@ -9,7 +9,11 @@ Grandstream HTTPS API. No cloud service or inbound internet exposure is needed.
 1. In the UCM management interface, find **Integrations → API Configuration →
    HTTPS API Settings (New)** (firmware may label the menu differently).
 2. Enable the new HTTPS API and create dedicated API credentials. Limit
-   network access to the Home Assistant host. Keep the PBX's incoming Call
+   network access to the Home Assistant host. Begin with the API interface
+   permissions Status and Extensions (required), plus Trunk for trunk inventory.
+   Call Control permission is needed for connected call and unbridged channel
+   monitoring (firmware 1.0.35.20 returns API status -47 without it), as well as
+   optional local call services. Paging/Intercom is only needed for paging. Keep the PBX's incoming Call
    Control option disabled: this integration does not require HA to decide
    whether incoming calls should be admitted.
 3. Use a trusted HTTPS certificate where possible. TLS verification is on by
@@ -26,13 +30,34 @@ Grandstream HTTPS API. No cloud service or inbound internet exposure is needed.
    Credentials are not included in diagnostic exports. Restrict access to HA's
    config storage and backups.
 
+## Troubleshooting setup
+
+Setup distinguishes unreachable or timed-out HTTPS requests, TLS failures, HTTP
+access denials/errors, invalid API credentials, login restrictions, missing permissions,
+unsupported actions and malformed API responses. The Home Assistant log identifies
+the rejected action and numeric status when provided by the PBX, without logging
+credentials, session cookies or raw responses. Optional monitoring failures log
+only when the error changes or the monitored source recovers.
+
 ## Monitoring
 
 | Source | Available entities / behavior |
 | --- | --- |
-| HTTPS API, every 30 seconds | API connectivity, firmware information, uptime, extension inventory and per-extension status, registration, ringing, in-call flags and voicemail counts (when returned), connected calls, unbridged channel count, VoIP and analog trunk inventories |
+| HTTPS API, every 30 seconds | API connectivity, firmware information, uptime, extension inventory and per-extension status with registration, ringing, in-call and voicemail attributes (when returned), connected calls, unbridged channel count, VoIP and analog trunk inventories |
 | Optional SNMPv3 | CPU load, memory and disk utilization as vendor strings (additional percentage sensors only where values explicitly contain a percent), hardware version, LAN/WAN status, concurrent calls, total/internal/inbound/outbound/answered/failed/busy/unanswered call counters, trunk registration status where the unique trunk name can be matched |
 | Optional WebSocket | Push connection status, extension and voicemail updates, trunk changes, sanitized call channel events, PBX registration/call/meeting/parking/queue counts, trunk totals, dynamic defense/Fail2ban/backup/sync/cleanup settings, external capacity reports, LAN/WAN/heartbeat/other physical interfaces, analog ports, USB/SD presence, power/PoE and HA-pair status |
+
+Each extension is represented as a device linked to the PBX, named for its
+configured PBX extension name and number if supplied. The primary Status
+sensor includes extension number, account type, registered, ringing, in-call
+and new/urgent/old voicemail counts. Optional separate binary and voicemail
+sensors are disabled by default on new installs; upgrades preserve their
+existing IDs and enabled state so automations and history remain intact.
+The user may disable redundant existing entities via the entity registry.
+Trunk status sensors use the inventory name plus index, and expose type,
+out-of-service state, analog port/mode and optional description when returned.
+Extension and trunk display names are intentionally visible in local HA;
+diagnostic exports omit names, addresses, caller numbers and credentials.
 
 For SNMPv3, enable SNMP in **System Settings → SNMP** and create a read-only
 user with SHA authentication and AES-128 privacy (authPriv). Supply the

@@ -20,7 +20,19 @@
             "unknown": "Unknown Error",
             "unsupported_ucm": "Expected a UCM630x PBX with a serial number",
             "wrong_ucm": "The PBX serial number does not match this entry",
-            "invalid_snmp": "Unable to read SNMPv3 health metrics; verify account and network access"
+            "invalid_snmp": "Unable to read SNMPv3 health metrics; verify account and network access",
+            "ucm_invalid_auth": "The PBX rejected the API username or password. Use a dedicated user from HTTPS API Settings (New), not the web-admin account.",
+            "ucm_network_error": "Cannot reach the PBX HTTPS API. Check the address, port, firewall and whether the new HTTPS API is enabled.",
+            "ucm_timeout": "The PBX HTTPS API did not respond in time. Check network access, firewall and the PBX API settings.",
+            "ucm_tls_error": "TLS handshake or certificate validation failed. Check the PBX HTTPS certificate and port.",
+            "ucm_access_denied": "The HTTPS endpoint denied access. Check the API allowlist and permissions. See Home Assistant logs for the HTTP status.",
+            "ucm_http_error": "The PBX returned an HTTP error. Verify the new HTTPS API is enabled and the port is correct. See Home Assistant logs for the HTTP status.",
+            "ucm_permission_denied": "The API account lacks a required permission. Enable Status and Extensions for monitoring. See Home Assistant logs for the rejected API action.",
+            "ucm_login_restricted": "PBX restricted API login. Check the new HTTPS API user, IP allowlist and blacklist before retrying.",
+            "ucm_unsupported_action": "PBX firmware does not support a required API action. See Home Assistant logs for the action.",
+            "ucm_busy": "The PBX reports that it is busy or requests are too frequent. Wait at least a minute before retrying.",
+            "ucm_api_error": "The PBX returned an unexpected API error. See Home Assistant logs for the action and numeric status.",
+            "ucm_invalid_response": "The PBX returned invalid or unexpected API data. Check the API endpoint and firmware. See Home Assistant logs."
         },
         "flow_title": "{name}",
         "step": {

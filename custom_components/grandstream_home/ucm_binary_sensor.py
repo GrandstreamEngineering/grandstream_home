@@ -41,11 +41,18 @@ class UCMBinarySensor(CoordinatorEntity[UCMCoordinator], BinarySensorEntity):
         connection: bool = False,
         always: bool = False,
         diagnostic: bool = False,
+        extension: str | None = None,
+        enabled_default: bool = True,
     ):
         super().__init__(coordinator)
         self._attr_unique_id = f"{coordinator.entry.unique_id}_{key}"
         self._attr_name = name
-        self._attr_device_info = coordinator.device_info
+        self._attr_device_info = (
+            coordinator.extension_device_info(extension)
+            if extension is not None
+            else coordinator.device_info
+        )
+        self._attr_entity_registry_enabled_default = enabled_default
         self._getter = getter
         self._always = always
         if connection:
@@ -118,11 +125,13 @@ def async_setup_ucm_binary_sensors(
                     UCMBinarySensor(
                         coordinator,
                         f"extension_{ext}_{flag}",
-                        f"Extension {ext} {flag.replace('_', ' ')}",
+                        flag.replace("_", " ").capitalize(),
                         lambda ext=ext, flag=flag: extension_flag(
                             coordinator.data, ext, flag
                         ),
                         connection=flag == "registered",
+                        extension=ext,
+                        enabled_default=False,
                     )
                 )
         if new:

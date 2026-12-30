@@ -58,7 +58,7 @@ from .const import (
     DOMAIN,
 )
 from .error import GrandstreamError, GrandstreamHAControlDisabledError
-from .ucm_api import UCMAuthError, UCMClient, UCMError
+from .ucm_api import UCMClient, UCMError
 from .ucm_snmp import UCMSNMPClient, UCMSNMPError
 from .utils import (
     decrypt_password,
@@ -195,7 +195,7 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 else user_input[CONF_VERIFY_SSL]
             )
             if not username or not password:
-                errors["base"] = "invalid_auth"
+                errors["base"] = "ucm_invalid_auth"
             if not errors:
                 client = UCMClient(
                     async_get_clientsession(self.hass),
@@ -220,10 +220,15 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         unique_id = f"ucm_{serial.strip().lower()}"
                         if existing and existing.unique_id != unique_id:
                             errors["base"] = "wrong_ucm"
-                except UCMAuthError:
-                    errors["base"] = "invalid_auth"
-                except UCMError:
-                    errors["base"] = "cannot_connect"
+                        else:
+                            # Required first-refresh dependency; identify missing
+                            # Extensions permission before creating an entry.
+                            await client.accounts()
+                except UCMError as err:
+                    # UCM exceptions are constructed from fixed actions, numeric
+                    # statuses and fixed text, not the response or credentials.
+                    _LOGGER.warning("UCM API configuration failed: %s", err)
+                    errors["base"] = err.error_key
                 finally:
                     await client.close()
                 if not errors:
@@ -284,6 +289,10 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                                 if not await snmp.metrics():
                                     errors["base"] = "invalid_snmp"
                             except UCMSNMPError:
+                                _LOGGER.warning(
+                                    "UCM SNMPv3 setup probe failed; check UDP port, "
+                                    "SNMPv3 credentials and SHA/AES-128 settings"
+                                )
                                 errors["base"] = "invalid_snmp"
                             finally:
                                 snmp.close()

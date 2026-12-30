@@ -24,7 +24,14 @@ DOMAIN = "grandstream_home"
 SYSTEM = {"product-model": "UCM6301", "prog-version": "1.0.99.1"}
 HEALTH = {"serial-number": "SYNTHETIC", "up-time": "25:00:00"}
 ACCOUNTS = [
-    {"extension": "1000", "status": "Idle", "newmsg": 2},
+    {
+        "extension": "1000",
+        "status": "Idle",
+        "fullname": "Test Office",
+        "newmsg": 2,
+        "urgmsg": 0,
+        "oldmsg": 3,
+    },
     {"extension": "1001", "status": "Ringing", "newmsg": 0},
 ]
 
@@ -127,6 +134,46 @@ async def test_setup_unload(local_hass: HomeAssistant):
             entity.unique_id == "ucm_synthetic_extension_1001_ringing" and entity.is_on
             for entity in sensors
         )
+        primary = next(
+            entity
+            for entity in sensors
+            if entity.unique_id == "ucm_synthetic_extension_1000_status"
+        )
+        assert primary.native_value == "Idle"
+        assert primary.extra_state_attributes == {
+            "extension": "1000",
+            "account_type": None,
+            "registered": True,
+            "ringing": False,
+            "in_call": False,
+            "new_voicemail": 2,
+            "urgent_voicemail": 0,
+            "old_voicemail": 3,
+        }
+        assert primary.device_info.name == "Test Office (1000)"
+        assert primary.device_info.identifiers == {
+            (DOMAIN, "ucm_synthetic_extension_1000")
+        }
+        assert (
+            primary.device_info.via_device_id
+            == dr.async_get(local_hass)
+            .async_get_device_by_identifier((DOMAIN, "ucm_synthetic"), entry.entry_id)
+            .id
+        )
+        assert primary.entity_registry_enabled_default
+        assert all(
+            not entity.entity_registry_enabled_default
+            for entity in sensors
+            if "_extension_" in entity.unique_id
+            and not entity.unique_id.endswith("_status")
+        )
+        trunk = next(
+            entity
+            for entity in sensors
+            if entity.unique_id == "ucm_synthetic_trunks_6_status"
+        )
+        assert "Synthetic" in trunk.name
+        assert trunk.extra_state_attributes["trunk_name"] == "Synthetic"
         entry.mock_state(local_hass, config_entries.ConfigEntryState.LOADED)
         device = dr.async_get(local_hass).async_get_or_create(
             config_entry_id=entry.entry_id, identifiers={(DOMAIN, entry.unique_id)}
@@ -301,3 +348,153 @@ async def test_different_serial_rejected_on_reconfigure(local_hass: HomeAssistan
         )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "wrong_ucm"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("stage", "status", "key"),
+    [
+        ("system", -68, "ucm_login_restricted"),
+        ("health", -47, "ucm_permission_denied"),
+        ("accounts", -47, "ucm_permission_denied"),
+        ("system", -19, "ucm_unsupported_action"),
+    ],
+)
+async def test_ucm_config_flow_reports_actionable_error(
+    local_hass: HomeAssistant, caplog, stage, status, key
+):
+    from custom_components.grandstream_home.ucm_api import UCMStatusError
+
+    flow = GrandstreamConfigFlow()
+    flow.hass = local_hass
+    flow.context = {"source": config_entries.SOURCE_USER}
+    flow.handler = DOMAIN
+    flow.flow_id = "error-flow"
+    flow._host = "192.0.2.1"
+    flow._name = "PBX"
+    api = fake_api()
+    action = {
+        "system": "getSystemGeneralStatus",
+        "health": "getSystemStatus",
+        "accounts": "listAccount",
+    }[stage]
+    getattr(api, stage).side_effect = UCMStatusError(action, status)
+    with (
+        patch(
+            "custom_components.grandstream_home.config_flow.UCMClient", return_value=api
+        ),
+        patch("custom_components.grandstream_home.config_flow.async_get_clientsession"),
+    ):
+        result = await flow.async_step_ucm_auth(
+            {
+                "host": "192.0.2.1",
+                "port": 8089,
+                "username": "private-username",
+                "password": "private-password",
+                "verify_ssl": True,
+            }
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": key}
+    assert action in caplog.text
+    assert str(status) in caplog.text
+    assert "private-password" not in caplog.text
+    assert "private-username" not in caplog.text
+    api.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_optional_failure_only_logs_on_change(local_hass: HomeAssistant, caplog):
+    from custom_components.grandstream_home.ucm_api import UCMStatusError
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="PBX",
+        unique_id="ucm_synthetic",
+        data={"device_type": "UCM", "host": "192.0.2.1"},
+    )
+    entry.add_to_hass(local_hass)
+    api = fake_api()
+    coordinator = UCMCoordinator(local_hass, entry, api)
+    api.trunks.side_effect = UCMStatusError("listVoIPTrunk", -47)
+    first = await coordinator._async_update_data()
+    second = await coordinator._async_update_data()
+    assert first["trunks"] is None and second["trunks"] is None
+    assert caplog.text.count("listVoIPTrunk returned API status -47") == 1
+    api.trunks.side_effect = None
+    third = await coordinator._async_update_data()
+    assert third["trunks"]
+    assert coordinator._optional_failures == {}
+
+
+@pytest.mark.asyncio
+async def test_extension_device_names_and_registry_id_preservation(local_hass):
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.grandstream_home.ucm_sensor import UCMExtensionStatus
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="PBX",
+        unique_id="ucm_synthetic",
+        data={"device_type": "UCM", "host": "192.0.2.1"},
+    )
+    entry.add_to_hass(local_hass)
+    coordinator = UCMCoordinator(local_hass, entry, fake_api())
+    await coordinator._async_setup()
+    coordinator.data = await coordinator._async_update_data()
+    registry = dr.async_get(local_hass)
+    parent = registry.async_get_or_create_from_info(
+        config_entry_id=entry.entry_id,
+        config_subentry_id=None,
+        device_info=coordinator.device_info,
+    )
+    entities = er.async_get(local_hass)
+    old = entities.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "ucm_synthetic_extension_1000_status",
+        config_entry=entry,
+        device_id=parent.id,
+        suggested_object_id="pbx_extension_1000_status",
+    )
+    legacy = entities.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "ucm_synthetic_extension_1000_newmsg",
+        config_entry=entry,
+        device_id=parent.id,
+        suggested_object_id="pbx_extension_1000_newmsg",
+    )
+    primary = UCMExtensionStatus(coordinator, "1000")
+    extension = registry.async_get_or_create_from_info(
+        config_entry_id=entry.entry_id,
+        config_subentry_id=None,
+        device_info=primary.device_info,
+    )
+    assert extension.via_device_id == parent.id
+    new = entities.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        primary.unique_id,
+        config_entry=entry,
+        device_id=extension.id,
+        suggested_object_id="test_office_status",
+    )
+    assert new.id == old.id and new.entity_id == old.entity_id
+    assert new.device_id == extension.id
+    optional = entities.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        legacy.unique_id,
+        config_entry=entry,
+        device_id=extension.id,
+        disabled_by=er.RegistryEntryDisabler.INTEGRATION,
+    )
+    assert optional.id == legacy.id and optional.entity_id == legacy.entity_id
+    assert optional.disabled_by is None  # Existing users' enablement is preserved.
+    registry.async_update_device(extension.id, name_by_user="Custom name")
+    coordinator._refresh_extension_names({"1000": {"fullname": "New Office"}})
+    updated = registry.async_get(extension.id)
+    assert updated.name == "New Office (1000)" and updated.name_by_user == "Custom name"
+    await coordinator.async_shutdown()

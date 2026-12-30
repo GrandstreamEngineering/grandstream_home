@@ -3,6 +3,7 @@
 import hashlib
 from unittest.mock import AsyncMock, MagicMock
 
+import aiohttp
 import pytest
 
 from custom_components.grandstream_home.ucm_api import (
@@ -116,3 +117,185 @@ async def test_logout_keeps_shared_session():
     await client.close()
     assert payloads[-1]["json"]["request"]["action"] == "logout"
     client.session.close.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "key"),
+    [
+        (-37, "ucm_invalid_auth"),
+        (-71, "ucm_invalid_auth"),
+        (-68, "ucm_login_restricted"),
+        (-70, "ucm_login_restricted"),
+        (-47, "ucm_permission_denied"),
+        (-19, "ucm_unsupported_action"),
+        (-57, "ucm_busy"),
+        (-123, "ucm_api_error"),
+    ],
+)
+async def test_api_status_is_specific_and_does_not_expose_response(status, key):
+    client, payloads = client_with_responses(
+        reply({"secret": "do-not-log"}, status=status)
+    )
+    with pytest.raises(UCMError) as exc:
+        await client.health()
+    assert exc.value.error_key == key
+    assert str(status) in str(exc.value)
+    assert "do-not-log" not in str(exc.value)
+    assert len(payloads) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("failure", "key"),
+    [
+        (TimeoutError("secret timeout data"), "ucm_timeout"),
+        (aiohttp.ClientConnectionError("secret socket data"), "ucm_network_error"),
+        (aiohttp.ClientSSLError(None, OSError("secret cert data")), "ucm_tls_error"),
+        (ValueError("secret JSON body"), "ucm_invalid_response"),
+    ],
+)
+async def test_transport_failures_are_safe(failure, key):
+    session = MagicMock()
+    session.post.side_effect = failure
+    client = UCMClient(session, "192.0.2.1", 8089, "ha", "private-password")
+    with pytest.raises(UCMError) as exc:
+        await client.health()
+    assert exc.value.error_key == key
+    assert "secret" not in str(exc.value)
+    assert "private-password" not in str(exc.value)
+    assert "challenge" in str(exc.value)
+
+
+@pytest.mark.asyncio
+async def test_http_error_status():
+    session = MagicMock()
+    response = MagicMock(status=403)
+    context = MagicMock()
+    context.__aenter__ = AsyncMock(return_value=response)
+    context.__aexit__ = AsyncMock(return_value=False)
+    session.post.return_value = context
+    client = UCMClient(session, "192.0.2.1", 8089, "ha", "private-password")
+    with pytest.raises(UCMError) as exc:
+        await client.health()
+    assert exc.value.error_key == "ucm_access_denied"
+    assert "403" in str(exc.value)
+
+
+@pytest.mark.asyncio
+async def test_live_firmware_list_account_no_options_and_allowlist():
+    # Synthetic values matching the observed UCM6301 1.0.35.20 field names.
+    client, payloads = client_with_responses(
+        *auth(),
+        reply(
+            {
+                "account": [
+                    {
+                        "extension": "1000",
+                        "account_type": "SIP",
+                        "fullname": "  Test Office ",
+                        "status": "Idle",
+                        "out_of_service": "no",
+                        "newmsg": "2",
+                        "urgemsg": "1",
+                        "oldmsg": 3,
+                        "addr": "private",
+                        "department_name": "private",
+                        "secret": "private",
+                    },
+                    {
+                        "extension": "1001",
+                        "fullname": None,
+                        "status": "Unavailable",
+                        "newms": 0,
+                        "urgmsg": 0,
+                        "oldmsg": 0,
+                    },
+                    {"extension": "invalid", "status": "Idle"},
+                ],
+                "total_page": 1,
+            }
+        ),
+    )
+    assert await client.accounts() == [
+        {
+            "extension": "1000",
+            "account_type": "SIP",
+            "fullname": "Test Office",
+            "status": "Idle",
+            "out_of_service": "no",
+            "newmsg": "2",
+            "urgmsg": "1",
+            "oldmsg": 3,
+        },
+        {
+            "extension": "1001",
+            "fullname": None,
+            "status": "Unavailable",
+            "newmsg": 0,
+            "urgmsg": 0,
+            "oldmsg": 0,
+        },
+    ]
+    assert payloads[2]["json"]["request"] == {
+        "action": "listAccount",
+        "cookie": "test-session",
+    }
+
+
+@pytest.mark.asyncio
+async def test_trunk_labels_and_descriptions_without_credentials():
+    client, payloads = client_with_responses(
+        *auth(),
+        reply(
+            {
+                "voip_trunk": [
+                    {
+                        "trunk_index": 2,
+                        "trunk_name": "Provider",
+                        "trunk_type": "register",
+                        "description": "Test line",
+                        "host": "private",
+                        "username": "private",
+                        "secret": "private",
+                    }
+                ]
+            }
+        ),
+        reply(
+            {
+                "analogtrunk": [
+                    {
+                        "trunk_index": 1,
+                        "trunk_name": "Analog",
+                        "trunkmode": "normal",
+                        "chans": "1",
+                        "status": "Idle",
+                        "out_of_service": "no",
+                        "trunk_description": "Test analog",
+                        "host": "private",
+                    }
+                ]
+            }
+        ),
+    )
+    assert await client.trunks() == [
+        {
+            "trunk_index": 2,
+            "trunk_name": "Provider",
+            "trunk_type": "register",
+            "description": "Test line",
+        }
+    ]
+    assert await client.analog_trunks() == [
+        {
+            "trunk_index": 1,
+            "trunk_name": "Analog",
+            "trunkmode": "normal",
+            "chans": "1",
+            "status": "Idle",
+            "out_of_service": "no",
+            "trunk_description": "Test analog",
+        }
+    ]
+    assert "options" not in payloads[2]["json"]["request"]

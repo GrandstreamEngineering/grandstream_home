@@ -14,6 +14,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import (
     async_create_clientsession,
     async_get_clientsession,
@@ -69,6 +70,7 @@ class UCMCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._trunk_events: dict[str, tuple[float, str]] = {}
         self._push_metrics: dict[str, Any] = {}
         self._polled: dict[str, Any] = {}
+        self._optional_failures: dict[str, str] = {}
         self.call_lock = asyncio.Lock()
         self.closing = False
         self.snmp: UCMSNMPClient | None = None
@@ -104,6 +106,59 @@ class UCMCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             sw_version=self.info.get("prog-version"),
             configuration_url=str(self.api.url.with_path("/")),
         )
+
+    def extension_identifier(self, extension: str) -> tuple[str, str]:
+        """Use the PBX identity and extension, not the mutable display name."""
+        return (
+            DOMAIN,
+            f"{self.entry.unique_id or self.entry.entry_id}_extension_{extension}",
+        )
+
+    def extension_name(self, extension: str, row: dict) -> str:
+        """An assigned PBX display name plus its extension number."""
+        fullname = row.get("fullname")
+        if isinstance(fullname, str) and fullname.strip():
+            return f"{fullname.strip()} ({extension})"
+        return f"Extension {extension}"
+
+    def extension_device_info(self, extension: str) -> DeviceInfo:
+        """Group extension entities under a separate device linked to the PBX."""
+        row = self.data["accounts"].get(extension, {})
+        fields = {
+            "identifiers": {self.extension_identifier(extension)},
+            "name": self.extension_name(extension, row),
+            "manufacturer": "Grandstream",
+            "model": "PBX extension",
+        }
+        # HA's modern registry links via a device ID, rather than an
+        # identifier shared across config entries. Older HA releases still
+        # use via_device; in either case the PBX remains the same device.
+        if hasattr(DeviceInfo, "via_device_id"):
+            parent = dr.async_get(self.hass).async_get_or_create_from_info(
+                config_entry_id=self.entry.entry_id, device_info=self.device_info
+            )
+            fields["via_device_id"] = parent.id
+        else:
+            fields["via_device"] = (DOMAIN, self.entry.unique_id or self.entry.entry_id)
+        return DeviceInfo(**fields)
+
+    @callback
+    def _refresh_extension_names(self, accounts: dict[str, dict]) -> None:
+        """Update integration-provided names without changing user overrides."""
+        registry = dr.async_get(self.hass)
+        for extension, row in accounts.items():
+            if "fullname" not in row:
+                continue
+            identifier = self.extension_identifier(extension)
+            if hasattr(registry, "async_get_device_by_identifier"):
+                device = registry.async_get_device_by_identifier(
+                    identifier, self.entry.entry_id
+                )
+            else:
+                device = registry.async_get_device(identifiers={identifier})
+            name = self.extension_name(extension, row)
+            if device is not None and device.name != name:
+                registry.async_update_device(device.id, name=name)
 
     @callback
     def _with_push(
@@ -228,6 +283,15 @@ class UCMCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self._push_session.close()
             self._push_session = None
 
+    def _optional_error(self, key: str, message: str | None) -> None:
+        """Log only new or changed failures, and recoveries, not every poll."""
+        if message is not None:
+            if self._optional_failures.get(key) != message:
+                _LOGGER.warning("UCM optional monitoring (%s): %s", key, message)
+            self._optional_failures[key] = message
+        elif self._optional_failures.pop(key, None) is not None:
+            _LOGGER.info("UCM optional monitoring (%s) recovered", key)
+
     async def _async_update_data(self) -> dict[str, Any]:
         started = monotonic()
         try:
@@ -258,20 +322,27 @@ class UCMCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ):
             try:
                 result[key] = await method()
+                self._optional_error(key, None)
             except UCMAuthError as err:
                 raise ConfigEntryAuthFailed("PBX rejected API credentials") from err
-            except UCMError:
+            except UCMError as err:
                 result[key] = None
+                self._optional_error(key, str(err))
         if self.snmp:
             try:
                 result["snmp"] = await self.snmp.metrics()
+                self._optional_error("snmp", None)
             except UCMSNMPError:
                 result["snmp"] = None
+                self._optional_error("snmp", "SNMPv3 system health query failed")
             if result["snmp"] is not None:
                 try:
                     result["snmp_trunks"] = await self.snmp.trunk_states()
+                    self._optional_error("snmp_trunks", None)
                 except UCMSNMPError:
                     result["snmp_trunks"] = None
+                    self._optional_error("snmp_trunks", "SNMPv3 trunk query failed")
+        self._refresh_extension_names(result["accounts"])
         self._polled = result
         return self._with_push(result, started=started)
 

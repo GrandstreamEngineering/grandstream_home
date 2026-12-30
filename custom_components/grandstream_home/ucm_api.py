@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import re
 from typing import Any
 
 import aiohttp
@@ -16,11 +17,43 @@ from yarl import URL
 
 
 class UCMError(Exception):
-    """A PBX API request failed."""
+    """A PBX API request failed; messages contain only safe protocol details."""
+
+    error_key = "ucm_invalid_response"
+
+
+class UCMConnectionError(UCMError):
+    """The HTTPS request could not reach the PBX."""
+
+    error_key = "ucm_network_error"
+
+
+class UCMTimeoutError(UCMConnectionError):
+    """The HTTPS request exceeded its timeout."""
+
+    error_key = "ucm_timeout"
+
+
+class UCMTLSError(UCMConnectionError):
+    """The TLS handshake or certificate validation failed."""
+
+    error_key = "ucm_tls_error"
+
+
+class UCMHTTPError(UCMError):
+    """HTTP response did not indicate success."""
+
+    def __init__(self, action: str, status: int) -> None:
+        self.error_key = (
+            "ucm_access_denied" if status in (401, 403) else "ucm_http_error"
+        )
+        super().__init__(f"{action} returned HTTP {status}")
 
 
 class UCMAuthError(UCMError):
     """The PBX rejected credentials."""
+
+    error_key = "ucm_invalid_auth"
 
 
 class UCMStatusError(UCMError):
@@ -28,6 +61,15 @@ class UCMStatusError(UCMError):
 
     def __init__(self, action: str, status: int) -> None:
         self.status = status
+        self.error_key = {
+            -47: "ucm_permission_denied",
+            -68: "ucm_login_restricted",
+            -70: "ucm_login_restricted",
+            -19: "ucm_unsupported_action",
+            -45: "ucm_busy",
+            -46: "ucm_busy",
+            -57: "ucm_busy",
+        }.get(status, "ucm_api_error")
         super().__init__(f"{action} returned API status {status}")
 
 
@@ -35,7 +77,7 @@ class UCMClient:
     """Manage a dedicated HTTPS API session per PBX."""
 
     _EXPIRED = frozenset({-5, -6, -7, -8})
-    _INVALID_AUTH = frozenset({-37, -70, -71})
+    _INVALID_AUTH = frozenset({-37, -71})
 
     def __init__(
         self,
@@ -67,10 +109,16 @@ class UCMClient:
                 timeout=aiohttp.ClientTimeout(total=15),
             ) as response:
                 if response.status != 200:
-                    raise UCMError(f"{action} returned HTTP {response.status}")
+                    raise UCMHTTPError(action, response.status)
                 result = await response.json(content_type=None)
-        except (aiohttp.ClientError, TimeoutError, ValueError):
-            raise UCMError(f"{action} failed to communicate with PBX") from None
+        except aiohttp.ClientSSLError:
+            raise UCMTLSError(f"{action}: TLS handshake failed") from None
+        except TimeoutError:
+            raise UCMTimeoutError(f"{action}: HTTPS request timed out") from None
+        except aiohttp.ClientError:
+            raise UCMConnectionError(f"{action}: HTTPS connection failed") from None
+        except ValueError:
+            raise UCMError(f"{action} returned invalid JSON") from None
         if not isinstance(result, dict):
             raise UCMError(f"{action} returned an unexpected response")
         try:
@@ -79,7 +127,9 @@ class UCMClient:
             raise UCMError(f"{action} returned an invalid status") from None
         if status:
             if action in {"challenge", "login"} and status in self._INVALID_AUTH:
-                raise UCMAuthError("PBX rejected API credentials")
+                raise UCMAuthError(
+                    f"{action}: PBX rejected credentials (API status {status})"
+                )
             raise UCMStatusError(action, status)
         return result.get("response", {})
 
@@ -170,12 +220,17 @@ class UCMClient:
             if k in result
         }
 
-    async def _list(self, action: str, key: str, **fields: Any) -> list[dict[str, Any]]:
+    async def _list(
+        self, action: str, key: str, *, omit_initial_page: bool = False, **fields: Any
+    ) -> list[dict[str, Any]]:
         """Read all rows; honor pagination when the PBX reports it."""
         items: list[dict[str, Any]] = []
         page = 1
         while page <= 100:
-            response = await self._query(action, page=str(page), **fields)
+            request_fields = dict(fields)
+            if page > 1 or not omit_initial_page:
+                request_fields["page"] = str(page)
+            response = await self._query(action, **request_fields)
             if not isinstance(response, dict) or not isinstance(
                 response.get(key), list
             ):
@@ -194,53 +249,70 @@ class UCMClient:
         raise UCMError(f"{action} exceeded pagination limit")
 
     async def accounts(self) -> list[dict[str, Any]]:
-        """Read extension states and message counts without SIP passwords."""
-        keys = (
-            "extension",
-            "account_type",
-            "out_of_service",
-            "status",
-            "urgmsg",
-            "urgemsg",
-            "newmsg",
-            "newms",
-            "oldmsg",
-        )
-        try:
-            rows = await self._list(
-                "listAccount",
-                "account",
-                options="extension,account_type,out_of_service,status,urgmsg,newmsg,oldmsg",
-            )
-        except UCMStatusError as err:
-            if err.status not in (-1, -15, -19):
-                raise
-            # The API documentation uses both spellings for voicemail counts.
-            # Older firmware may reject optional fields. Retain basic status.
-            rows = await self._list(
-                "listAccount",
-                "account",
-                options="extension,account_type,out_of_service,status",
-            )
-        return [{k: row[k] for k in keys if k in row} for row in rows]
+        """Read only allowlisted extension fields from the account inventory.
+
+        UCM 1.0.35.20 silently omits status and voicemail when unsupported
+        options are mixed with live fields. Its unfiltered listAccount reply
+        returns both. Do not request getSIPAccount (which includes secrets).
+        """
+        rows = await self._list("listAccount", "account", omit_initial_page=True)
+        keys = ("extension", "account_type", "out_of_service", "status")
+        result = []
+        for row in rows:
+            ext = str(row.get("extension", ""))
+            if not re.fullmatch(r"[0-9]{1,16}", ext):
+                continue
+            safe = {k: row[k] for k in keys if k in row}
+            name = row.get("fullname")
+            if isinstance(name, str):
+                safe["fullname"] = " ".join(name.split())[:100]
+            elif "fullname" in row:
+                safe["fullname"] = None
+            # Normalize firmware-specific voicemail aliases before WebSocket
+            # patches merge into the same fields. Never retain addresses,
+            # department details, account identifiers or other response data.
+            for key, aliases in {
+                "newmsg": ("newmsg", "newms"),
+                "urgmsg": ("urgmsg", "urgemsg"),
+                "oldmsg": ("oldmsg",),
+            }.items():
+                for alias in aliases:
+                    if row.get(alias) is not None:
+                        safe[key] = row[alias]
+                        break
+            result.append(safe)
+        return result
+
+    @staticmethod
+    def _safe_trunks(rows: list[dict], fields: tuple[str, ...]) -> list[dict]:
+        """Keep trunk labels and health only; never host, username or secret."""
+        result = []
+        for row in rows:
+            if not str(row.get("trunk_index", "")).isdecimal():
+                continue
+            safe = {k: row[k] for k in fields if k in row}
+            for key in ("trunk_name", "description", "trunk_description"):
+                if isinstance(value := row.get(key), str):
+                    safe[key] = " ".join(value.split())[:255]
+            result.append(safe)
+        return result
 
     async def trunks(self) -> list[dict[str, Any]]:
-        """Read trunk inventory; status may only be available in WSS events."""
-        keys = ("trunk_index", "trunk_name", "trunk_type", "out_of_service")
-        rows = await self._list(
-            "listVoIPTrunk",
-            "voip_trunk",
-            options="trunk_index,trunk_name,trunk_type,trunks.out_of_service",
+        """Read trunk inventory; status may only be available in WSS/SNMP."""
+        rows = await self._list("listVoIPTrunk", "voip_trunk", omit_initial_page=True)
+        return self._safe_trunks(
+            rows,
+            ("trunk_index", "trunk_type", "out_of_service", "status", "technology"),
         )
-        return [{k: row[k] for k in (*keys, "status") if k in row} for row in rows]
 
     async def analog_trunks(self) -> list[dict[str, Any]]:
         """Read analog trunk inventory including physical port assignment."""
-        keys = ("trunk_name", "trunk_index", "chans", "out_of_service", "trunkmode")
         rows = await self._list(
-            "listAnalogTrunk", "analogtrunk", options=",".join(keys)
+            "listAnalogTrunk", "analogtrunk", omit_initial_page=True
         )
-        return [{key: row[key] for key in keys if key in row} for row in rows]
+        return self._safe_trunks(
+            rows, ("trunk_index", "chans", "out_of_service", "trunkmode", "status")
+        )
 
     async def paging_groups(self) -> list[dict[str, Any]]:
         keys = ("extension", "paginggroup_type", "enable")

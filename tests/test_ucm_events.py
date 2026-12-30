@@ -122,3 +122,22 @@ def test_safe_call_transfer():
         active_local_channel(rows + [{"channel1": "PJSIP/1000-000000ad"}], "1000")
         is None
     )
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("18 19:12:10", 1624330),
+        ("25:00:00", 90000),
+        ("0 23:59:59", 86399),
+        ("01:00:00", 3600),
+        ("0 24:00:00", None),
+        ("2 03:60:00", None),
+        ("-1 01:00:00", None),
+        (None, None),
+    ],
+)
+def test_uptime_formats(value, expected):
+    from custom_components.grandstream_home.ucm_sensor import uptime
+
+    assert uptime(value) == expected

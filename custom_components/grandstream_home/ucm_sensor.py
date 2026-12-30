@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -16,6 +17,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .ucm import UCMCoordinator
+from .ucm_binary_sensor import extension_flag
 from .ucm_events import (
     EXTENSION_STATES,
     NETWORK_FIELDS,
@@ -40,13 +42,18 @@ def integer(value: Any) -> int | None:
 def uptime(value: Any) -> int | None:
     if not isinstance(value, str):
         return None
-    try:
-        hours, minutes, seconds = map(int, value.split(":"))
-    except ValueError:
+    match = re.fullmatch(r"(?:(\d+)\s+)?(\d+):(\d{2}):(\d{2})", value.strip())
+    if match is None:
         return None
-    if hours < 0 or not 0 <= minutes < 60 or not 0 <= seconds < 60:
+    days, hours, minutes, seconds = match.groups()
+    hours, minutes, seconds = int(hours), int(minutes), int(seconds)
+    if (
+        (days is not None and hours >= 24)
+        or not 0 <= minutes < 60
+        or not 0 <= seconds < 60
+    ):
         return None
-    return 3600 * hours + 60 * minutes + seconds
+    return (int(days or 0) * 24 + hours) * 3600 + minutes * 60 + seconds
 
 
 def registered_count(accounts: dict[str, dict]) -> int | None:
@@ -95,11 +102,18 @@ class UCMSensor(CoordinatorEntity[UCMCoordinator], SensorEntity):
         duration: bool = False,
         percentage: bool = False,
         measurement: bool = False,
+        extension: str | None = None,
+        enabled_default: bool = True,
     ) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{coordinator.entry.unique_id}_{key}"
         self._attr_name = name
-        self._attr_device_info = coordinator.device_info
+        self._attr_device_info = (
+            coordinator.extension_device_info(extension)
+            if extension is not None
+            else coordinator.device_info
+        )
+        self._attr_entity_registry_enabled_default = enabled_default
         self._getter = getter
         if diagnostic:
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -114,6 +128,103 @@ class UCMSensor(CoordinatorEntity[UCMCoordinator], SensorEntity):
     @property
     def native_value(self) -> Any:
         return self._getter(self.coordinator.data)
+
+
+def voicemail_count(row: dict, field: str) -> int | None:
+    """Accept both documented and observed firmware spellings."""
+    if field == "urgmsg":
+        raw = row.get("urgmsg", row.get("urgemsg"))
+    elif field == "newmsg":
+        raw = row.get("newmsg", row.get("newms"))
+    else:
+        raw = row.get(field)
+    return integer(raw)
+
+
+class UCMExtensionStatus(UCMSensor):
+    """Primary extension status and the complete read-only extension telemetry."""
+
+    def __init__(self, coordinator: UCMCoordinator, extension: str) -> None:
+        self._extension = extension
+        super().__init__(
+            coordinator,
+            f"extension_{extension}_status",
+            "Status",
+            lambda data: self._state(data),
+            extension=extension,
+        )
+
+    def _state(self, data: dict) -> str | None:
+        value = data["accounts"].get(self._extension, {}).get("status")
+        return value if isinstance(value, str) and value in EXTENSION_STATES else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        data = self.coordinator.data
+        ext = self._extension
+        row = data["accounts"].get(ext, {})
+        return {
+            "extension": ext,
+            "account_type": row.get("account_type"),
+            "registered": extension_flag(data, ext, "registered"),
+            "ringing": extension_flag(data, ext, "ringing"),
+            "in_call": extension_flag(data, ext, "in_call"),
+            "new_voicemail": voicemail_count(row, "newmsg"),
+            "urgent_voicemail": voicemail_count(row, "urgmsg"),
+            "old_voicemail": voicemail_count(row, "oldmsg"),
+        }
+
+
+class UCMTrunkStatus(UCMSensor):
+    """A trunk's status with safe inventory metadata."""
+
+    def __init__(
+        self, coordinator: UCMCoordinator, idx: str, inventory_key: str
+    ) -> None:
+        self._idx = idx
+        self._inventory_key = inventory_key
+        row = self._row(coordinator.data)
+        kind = "Analog trunk" if inventory_key == "analog_trunks" else "VoIP trunk"
+        name = row.get("trunk_name")
+        label = f"{kind} {name} ({idx})" if name else f"{kind} {idx}"
+        super().__init__(
+            coordinator,
+            f"{inventory_key}_{idx}_status",
+            f"{label} status",
+            lambda data: trunk_status(data, idx, inventory_key),
+        )
+
+    def _row(self, data: dict) -> dict:
+        return next(
+            (
+                row
+                for row in data.get(self._inventory_key) or []
+                if str(row.get("trunk_index")) == self._idx
+            ),
+            {},
+        )
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        row = self._row(self.coordinator.data)
+        fields = {
+            "trunk_index": self._idx,
+            "trunk_name": row.get("trunk_name"),
+            "trunk_type": row.get("trunk_type")
+            if self._inventory_key == "trunks"
+            else "analog",
+            "out_of_service": row.get("out_of_service"),
+        }
+        for key in (
+            "description",
+            "trunk_description",
+            "technology",
+            "chans",
+            "trunkmode",
+        ):
+            if row.get(key) is not None:
+                fields["description" if key == "trunk_description" else key] = row[key]
+        return fields
 
 
 @callback
@@ -258,29 +369,25 @@ def async_setup_ucm_sensors(
             if ext in seen:
                 continue
             seen.add(ext)
-            # Do not publish subscriber names, addresses or dialed numbers.
+            entities.append(UCMExtensionStatus(coordinator, ext))
+            # Preserve unique IDs and existing entity registry choices for
+            # beta upgrades. New installations default to only the status
+            # sensor with all voicemail attributes.
             for field, label in (
-                ("status", "Status"),
                 ("newmsg", "New voicemail"),
                 ("urgmsg", "Urgent voicemail"),
                 ("oldmsg", "Old voicemail"),
             ):
-
-                def get_value(d: dict, ext=ext, field=field):
-                    row = d["accounts"].get(ext, {})
-                    raw = row.get(field)
-                    if field == "urgmsg":
-                        raw = row.get("urgmsg", row.get("urgemsg"))
-                    elif field == "newmsg":
-                        raw = row.get("newmsg", row.get("newms"))
-                    return raw if field == "status" else integer(raw)
-
                 entities.append(
                     UCMSensor(
                         coordinator,
                         f"extension_{ext}_{field}",
-                        f"Extension {ext} {label}",
-                        get_value,
+                        label,
+                        lambda data, ext=ext, field=field: voicemail_count(
+                            data["accounts"].get(ext, {}), field
+                        ),
+                        extension=ext,
+                        enabled_default=False,
                     )
                 )
         for inventory_key in ("trunks", "analog_trunks"):
@@ -289,16 +396,7 @@ def async_setup_ucm_sensors(
                 if not idx.isdecimal() or (inventory_key, idx) in seen_trunks:
                     continue
                 seen_trunks.add((inventory_key, idx))
-                entities.append(
-                    UCMSensor(
-                        coordinator,
-                        f"{inventory_key}_{idx}_status",
-                        f"{inventory_key.replace('_', ' ').capitalize()} {idx} status",
-                        lambda data, idx=idx, inventory_key=inventory_key: trunk_status(
-                            data, idx, inventory_key
-                        ),
-                    )
-                )
+                entities.append(UCMTrunkStatus(coordinator, idx, inventory_key))
         for key in coordinator.data.get("push_metrics", {}):
             if (
                 not key.startswith(("storage_", "interface-fxs_", "interface-fxo_"))
