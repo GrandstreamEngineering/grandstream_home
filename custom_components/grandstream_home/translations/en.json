@@ -17,7 +17,28 @@
             "invalid_port": "Invalid port number",
             "missing_rtsp_credentials": "When enabling RTSP, a username and password are required.",
             "reauth_successful": "Reauthentication successful",
-            "unknown": "Unknown Error"
+            "unknown": "Unknown Error",
+            "unsupported_ucm": "Expected a UCM630x PBX with a serial number",
+            "wrong_ucm": "The PBX serial number does not match this entry",
+            "snmp_credentials": "Enter an SNMPv3 username and authentication and privacy passphrases of at least eight characters.",
+            "snmp_timeout": "No SNMP response. Verify UDP port 161, firewall access, and the PBX SNMP listener.",
+            "snmp_auth": "SNMPv3 authentication or privacy failed. Verify the username, SHA authentication, AES-128 privacy, and both passphrases.",
+            "snmp_access": "SNMPv3 access denied. Verify the read-only user has access to the UCM MIB.",
+            "snmp_client": "The SNMP client could not construct or send the request. Check Home Assistant logs and the integration version.",
+            "snmp_request": "The PBX or SNMP library reported a request error. Check SNMP configuration and firmware compatibility.",
+            "snmp_no_metrics": "The PBX answered SNMP but returned no supported UCM health metrics. Verify firmware and MIB access.",
+            "ucm_invalid_auth": "The PBX rejected the API username or password. Use a dedicated user from HTTPS API Settings (New), not the web-admin account.",
+            "ucm_network_error": "Cannot reach the PBX HTTPS API. Check the address, port, firewall and whether the new HTTPS API is enabled.",
+            "ucm_timeout": "The PBX HTTPS API did not respond in time. Check network access, firewall and the PBX API settings.",
+            "ucm_tls_error": "TLS handshake or certificate validation failed. Check the PBX HTTPS certificate and port.",
+            "ucm_access_denied": "The HTTPS endpoint denied access. Check the API allowlist and permissions. See Home Assistant logs for the HTTP status.",
+            "ucm_http_error": "The PBX returned an HTTP error. Verify the new HTTPS API is enabled and the port is correct. See Home Assistant logs for the HTTP status.",
+            "ucm_permission_denied": "The API account lacks a required permission. Enable Status and Extensions for monitoring. See Home Assistant logs for the rejected API action.",
+            "ucm_login_restricted": "PBX restricted API login. Check the new HTTPS API user, IP allowlist and blacklist before retrying.",
+            "ucm_unsupported_action": "PBX firmware does not support a required API action. See Home Assistant logs for the action.",
+            "ucm_busy": "The PBX reports that it is busy or requests are too frequent. Wait at least a minute before retrying.",
+            "ucm_api_error": "The PBX returned an unexpected API error. See Home Assistant logs for the action and numeric status.",
+            "ucm_invalid_response": "The PBX returned invalid or unexpected API data. Check the API endpoint and firmware. See Home Assistant logs."
         },
         "flow_title": "{name}",
         "step": {
@@ -90,12 +111,38 @@
                     "name": "Device Name"
                 },
                 "data_description": {
-                    "device_type": "Select device type: GDS (Access Control Device) or GNS (Network Storage)",
+                    "device_type": "GDS (access), GSC (door station), GNS (storage), or UCM (PBX)",
                     "host": "IP address or hostname of the device",
                     "name": "Friendly name for the device"
                 },
                 "description": "Please enter your device information",
                 "title": "Add Grandstream Device"
+            },
+            "ucm_auth": {
+                "title": "Grandstream UCM API",
+                "description": "Use a dedicated HTTPS API account configured under Integrations > API Configuration > HTTPS API Settings (New). Optional SNMPv3 health monitoring requires a read-only SHA/AES-128 account. Call-control services are disabled by default.",
+                "data": {
+                    "host": "PBX IP address",
+                    "port": "HTTPS API port",
+                    "username": "API username",
+                    "password": "API password",
+                    "verify_ssl": "Verify TLS certificate",
+                    "ucm_call_control": "Enable local call services",
+                    "ucm_snmp": "Enable SNMPv3 diagnostics",
+                    "ucm_snmp_port": "SNMP port",
+                    "ucm_snmp_user": "SNMPv3 username",
+                    "ucm_snmp_auth": "SNMPv3 authentication passphrase",
+                    "ucm_snmp_priv": "SNMPv3 privacy passphrase",
+                    "ucm_push": "Enable experimental live PBX event monitoring"
+                },
+                "data_description": {
+                    "password": "Leave blank on reconfigure to retain the stored password if the PBX address, port, account and TLS setting are unchanged. Enter a password for initial setup, reauthentication or connection changes.",
+                    "verify_ssl": "Keep enabled for a trusted certificate; disabling verification is only appropriate on a trusted isolated LAN.",
+                    "ucm_call_control": "Allow explicitly targeted local call initiation and transfer. Does not change incoming call handling.",
+                    "ucm_snmp_auth": "SHA authentication passphrase (8 or more characters). Leave blank on reconfigure to retain existing value.",
+                    "ucm_snmp_priv": "AES-128 privacy passphrase (8 or more characters). Leave blank on reconfigure to retain existing value.",
+                    "ucm_push": "Optional WebSocket notifications; HTTP polling continues if unavailable. Disable until tested on your firmware."
+                }
             }
         }
     },
@@ -363,6 +410,60 @@
                 }
             },
             "name": "Wake Up"
+        },
+        "ucm_dial_extension": {
+            "name": "Dial local extension",
+            "description": "Connect two registered local extensions.",
+            "fields": {
+                "device_id": {
+                    "name": "UCM PBX",
+                    "description": "Grandstream UCM device."
+                },
+                "caller": {
+                    "name": "Calling extension",
+                    "description": "Calling extension"
+                },
+                "callee": {
+                    "name": "Called extension",
+                    "description": "Called extension"
+                }
+            }
+        },
+        "ucm_transfer_call": {
+            "name": "Transfer local call",
+            "description": "Transfer a local extension's single connected channel.",
+            "fields": {
+                "device_id": {
+                    "name": "UCM PBX",
+                    "description": "Grandstream UCM device."
+                },
+                "source_extension": {
+                    "name": "Source extension",
+                    "description": "Source extension"
+                },
+                "destination_extension": {
+                    "name": "Destination extension",
+                    "description": "Destination extension"
+                }
+            }
+        },
+        "ucm_multicast_page": {
+            "name": "Start multicast page",
+            "description": "Initiate a configured multicast paging group from a local extension.",
+            "fields": {
+                "device_id": {
+                    "name": "UCM PBX",
+                    "description": "Grandstream UCM device."
+                },
+                "caller": {
+                    "name": "Calling extension",
+                    "description": "Calling extension"
+                },
+                "paging_group": {
+                    "name": "Multicast paging group",
+                    "description": "Multicast paging group"
+                }
+            }
         }
     }
 }

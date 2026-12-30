@@ -2,19 +2,24 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import logging
 import secrets
+from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
-
 from grandstream_home_api import GDSPhoneAPI, GNSNasAPI
 from homeassistant import config_entries
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
 from homeassistant.data_entry_flow import AbortFlow
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import format_mac
+from homeassistant.helpers.selector import (
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .const import (
@@ -28,6 +33,13 @@ from .const import (
     CONF_RTSP_PASSWORD,
     CONF_RTSP_USERNAME,
     CONF_STATUS_WEBHOOK_ID,
+    CONF_UCM_CALL_CONTROL,
+    CONF_UCM_PUSH,
+    CONF_UCM_SNMP,
+    CONF_UCM_SNMP_AUTH,
+    CONF_UCM_SNMP_PORT,
+    CONF_UCM_SNMP_PRIV,
+    CONF_UCM_SNMP_USER,
     CONF_USE_HTTPS,
     CONF_USERNAME,
     CONF_VERIFY_SSL,
@@ -35,16 +47,21 @@ from .const import (
     DEFAULT_HTTP_PORT,
     DEFAULT_HTTPS_PORT,
     DEFAULT_PORT,
+    DEFAULT_UCM_PORT,
     DEFAULT_USERNAME,
     DEFAULT_USERNAME_GNS,
     DEVICE_FEATURES,
     DEVICE_TYPE_GDS,
     DEVICE_TYPE_GNS_NAS,
     DEVICE_TYPE_GSC,
+    DEVICE_TYPE_UCM,
     DOMAIN,
 )
 from .error import GrandstreamError, GrandstreamHAControlDisabledError
+from .ucm_api import UCMClient, UCMError
+from .ucm_snmp import UCMSNMPClient, UCMSNMPError
 from .utils import (
+    decrypt_password,
     encrypt_password,
     extract_mac_from_name,
     generate_unique_id,
@@ -101,6 +118,9 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 self._name = user_input[CONF_NAME].strip()
                 self._device_type = user_input[CONF_DEVICE_TYPE]
 
+                if self._device_type == DEVICE_TYPE_UCM:
+                    return await self.async_step_ucm_auth()
+
                 # Save original device model and map GSC to GDS internally
                 if self._device_type == DEVICE_TYPE_GSC:
                     self._device_model = DEVICE_TYPE_GSC
@@ -136,7 +156,277 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     vol.Required(CONF_HOST): cv.string,
                     vol.Required(CONF_NAME): cv.string,
                     vol.Required(CONF_DEVICE_TYPE, default=DEVICE_TYPE_GDS): vol.In(
-                        [DEVICE_TYPE_GDS, DEVICE_TYPE_GSC, DEVICE_TYPE_GNS_NAS]
+                        [
+                            DEVICE_TYPE_GDS,
+                            DEVICE_TYPE_GSC,
+                            DEVICE_TYPE_GNS_NAS,
+                            DEVICE_TYPE_UCM,
+                        ]
+                    ),
+                }
+            ),
+            errors=errors,
+        )
+
+    async def async_step_ucm_auth(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Configure or update a PBX, using credentials for the HTTPS API."""
+        errors: dict[str, str] = {}
+        existing = None
+        if self.source == config_entries.SOURCE_REAUTH:
+            existing = self._get_reauth_entry()
+        elif self.source == config_entries.SOURCE_RECONFIGURE:
+            existing = self._get_reconfigure_entry()
+        current = existing.data if existing else {}
+        if user_input is not None:
+            host = (
+                current[CONF_HOST]
+                if self.source == config_entries.SOURCE_REAUTH
+                else user_input[CONF_HOST]
+            ).strip()
+            if not validate_ip_address(host):
+                errors[CONF_HOST] = "invalid_host"
+            username = user_input[CONF_USERNAME].strip()
+            password = user_input.get(CONF_PASSWORD, "")
+            port = (
+                current.get(CONF_PORT, DEFAULT_UCM_PORT)
+                if self.source == config_entries.SOURCE_REAUTH
+                else user_input[CONF_PORT]
+            )
+            verify = (
+                current.get(CONF_VERIFY_SSL, True)
+                if self.source == config_entries.SOURCE_REAUTH
+                else user_input[CONF_VERIFY_SSL]
+            )
+            if (
+                not password
+                and existing
+                and self.source == config_entries.SOURCE_RECONFIGURE
+                and host == current.get(CONF_HOST)
+                and port == current.get(CONF_PORT, DEFAULT_UCM_PORT)
+                and username == current.get(CONF_USERNAME)
+                and verify == current.get(CONF_VERIFY_SSL, True)
+            ):
+                password = decrypt_password(
+                    current.get(CONF_PASSWORD, ""),
+                    existing.unique_id or existing.entry_id,
+                )
+            if not username or not password:
+                errors["base"] = "ucm_invalid_auth"
+            if not errors:
+                client = UCMClient(
+                    async_get_clientsession(self.hass),
+                    host,
+                    port,
+                    username,
+                    password,
+                    verify_ssl=verify,
+                )
+                try:
+                    system = await client.system()
+                    health = await client.health()
+                    model = str(system.get("product-model", ""))
+                    serial = health.get("serial-number")
+                    if (
+                        not model.upper().startswith("UCM63")
+                        or not isinstance(serial, str)
+                        or not serial.strip()
+                    ):
+                        errors["base"] = "unsupported_ucm"
+                    else:
+                        unique_id = f"ucm_{serial.strip().lower()}"
+                        if existing and existing.unique_id != unique_id:
+                            errors["base"] = "wrong_ucm"
+                        else:
+                            # Required first-refresh dependency; identify missing
+                            # Extensions permission before creating an entry.
+                            await client.accounts()
+                except UCMError as err:
+                    # UCM exceptions are constructed from fixed actions, numeric
+                    # statuses and fixed text, not the response or credentials.
+                    _LOGGER.warning("UCM API configuration failed: %s", err)
+                    errors["base"] = err.error_key
+                finally:
+                    await client.close()
+                if not errors:
+                    data = {
+                        CONF_HOST: host,
+                        CONF_NAME: existing.title if existing else self._name,
+                        CONF_DEVICE_TYPE: DEVICE_TYPE_UCM,
+                        CONF_DEVICE_MODEL: DEVICE_TYPE_UCM,
+                        CONF_PRODUCT_MODEL: model,
+                        CONF_FIRMWARE_VERSION: system.get("prog-version"),
+                        CONF_PORT: port,
+                        CONF_USERNAME: username,
+                        CONF_PASSWORD: encrypt_password(password, unique_id),
+                        CONF_VERIFY_SSL: verify,
+                        CONF_USE_HTTPS: True,
+                        CONF_UCM_CALL_CONTROL: user_input.get(
+                            CONF_UCM_CALL_CONTROL, False
+                        ),
+                        CONF_UCM_PUSH: user_input.get(CONF_UCM_PUSH, False),
+                    }
+                    if self.source == config_entries.SOURCE_REAUTH:
+                        data.update(
+                            {
+                                key: current[key]
+                                for key in (
+                                    CONF_UCM_SNMP,
+                                    CONF_UCM_SNMP_PORT,
+                                    CONF_UCM_SNMP_USER,
+                                    CONF_UCM_SNMP_AUTH,
+                                    CONF_UCM_SNMP_PRIV,
+                                )
+                                if key in current
+                            }
+                        )
+                        data[CONF_UCM_CALL_CONTROL] = current.get(
+                            CONF_UCM_CALL_CONTROL, False
+                        )
+                        data[CONF_UCM_PUSH] = current.get(CONF_UCM_PUSH, False)
+                    elif user_input.get(CONF_UCM_SNMP):
+                        snmp_user = user_input.get(CONF_UCM_SNMP_USER, "").strip()
+                        reuse_snmp = (
+                            host == current.get(CONF_HOST)
+                            and snmp_user == current.get(CONF_UCM_SNMP_USER)
+                            and user_input.get(CONF_UCM_SNMP_PORT, 161)
+                            == current.get(CONF_UCM_SNMP_PORT, 161)
+                        )
+                        auth = user_input.get(CONF_UCM_SNMP_AUTH) or (
+                            decrypt_password(
+                                current.get(CONF_UCM_SNMP_AUTH, ""), unique_id
+                            )
+                            if reuse_snmp
+                            else ""
+                        )
+                        priv = user_input.get(CONF_UCM_SNMP_PRIV) or (
+                            decrypt_password(
+                                current.get(CONF_UCM_SNMP_PRIV, ""), unique_id
+                            )
+                            if reuse_snmp
+                            else ""
+                        )
+                        if not snmp_user or len(auth) < 8 or len(priv) < 8:
+                            errors["base"] = "snmp_credentials"
+                        else:
+                            snmp = UCMSNMPClient(
+                                host,
+                                user_input.get(CONF_UCM_SNMP_PORT, 161),
+                                snmp_user,
+                                auth,
+                                priv,
+                            )
+                            try:
+                                if not await snmp.metrics():
+                                    errors["base"] = "snmp_no_metrics"
+                            except UCMSNMPError as err:
+                                _LOGGER.warning(
+                                    "UCM SNMPv3 setup probe failed: %s", err
+                                )
+                                errors["base"] = err.error_key
+                            finally:
+                                snmp.close()
+                        if not errors:
+                            data.update(
+                                {
+                                    CONF_UCM_SNMP: True,
+                                    CONF_UCM_SNMP_PORT: user_input.get(
+                                        CONF_UCM_SNMP_PORT, 161
+                                    ),
+                                    CONF_UCM_SNMP_USER: snmp_user,
+                                    CONF_UCM_SNMP_AUTH: encrypt_password(
+                                        auth, unique_id
+                                    ),
+                                    CONF_UCM_SNMP_PRIV: encrypt_password(
+                                        priv, unique_id
+                                    ),
+                                }
+                            )
+                    else:
+                        data.update(
+                            {
+                                CONF_UCM_SNMP: False,
+                                CONF_UCM_SNMP_USER: "",
+                                CONF_UCM_SNMP_AUTH: "",
+                                CONF_UCM_SNMP_PRIV: "",
+                            }
+                        )
+                    if not errors and existing:
+                        return self.async_update_reload_and_abort(
+                            existing,
+                            data_updates=data,
+                            reason="reauth_successful"
+                            if self.source == config_entries.SOURCE_REAUTH
+                            else "reconfigure_successful",
+                        )
+                    if not errors:
+                        await self.async_set_unique_id(unique_id)
+                        self._abort_if_unique_id_configured()
+                        return self.async_create_entry(
+                            title=self._name or model, data=data
+                        )
+
+        def value(key: str, fallback: Any) -> Any:
+            return (user_input or {}).get(key, current.get(key, fallback))
+
+        if self.source == config_entries.SOURCE_REAUTH:
+            return self.async_show_form(
+                step_id="ucm_auth",
+                data_schema=vol.Schema(
+                    {
+                        vol.Required(
+                            CONF_USERNAME, default=value(CONF_USERNAME, "")
+                        ): cv.string,
+                        vol.Required(CONF_PASSWORD): TextSelector(
+                            TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                        ),
+                    }
+                ),
+                errors=errors,
+            )
+        return self.async_show_form(
+            step_id="ucm_auth",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_HOST, default=value(CONF_HOST, self._host or "")
+                    ): cv.string,
+                    vol.Required(
+                        CONF_PORT, default=value(CONF_PORT, DEFAULT_UCM_PORT)
+                    ): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
+                    vol.Required(
+                        CONF_USERNAME, default=value(CONF_USERNAME, "")
+                    ): cv.string,
+                    (
+                        vol.Optional(CONF_PASSWORD)
+                        if existing
+                        else vol.Required(CONF_PASSWORD)
+                    ): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
+                    vol.Required(
+                        CONF_VERIFY_SSL, default=value(CONF_VERIFY_SSL, True)
+                    ): cv.boolean,
+                    vol.Required(
+                        CONF_UCM_CALL_CONTROL,
+                        default=value(CONF_UCM_CALL_CONTROL, False),
+                    ): cv.boolean,
+                    vol.Optional(
+                        CONF_UCM_PUSH, default=value(CONF_UCM_PUSH, False)
+                    ): cv.boolean,
+                    vol.Optional(
+                        CONF_UCM_SNMP, default=value(CONF_UCM_SNMP, False)
+                    ): cv.boolean,
+                    vol.Optional(
+                        CONF_UCM_SNMP_PORT, default=value(CONF_UCM_SNMP_PORT, 161)
+                    ): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
+                    vol.Optional(
+                        CONF_UCM_SNMP_USER, default=value(CONF_UCM_SNMP_USER, "")
+                    ): cv.string,
+                    vol.Optional(CONF_UCM_SNMP_AUTH): TextSelector(
+                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                    ),
+                    vol.Optional(CONF_UCM_SNMP_PRIV): TextSelector(
+                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
                     ),
                 }
             ),
@@ -495,8 +785,6 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     if flow_mac and current_mac and flow_mac == current_mac:
                         should_abort = True
                         reason = f"same MAC in name: {flow_mac}"
-
-
 
             if should_abort:
                 flows_to_abort.append((flow["flow_id"], reason))
@@ -1448,6 +1736,9 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """
         _LOGGER.info("Starting reauthentication for %s", entry_data.get(CONF_HOST))
 
+        if entry_data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_UCM:
+            return await self.async_step_ucm_auth()
+
         # Store current config for reuse
         self._host = entry_data.get(CONF_HOST)
         self._name = entry_data.get(CONF_NAME)
@@ -1586,6 +1877,8 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="no_config_entry")
 
         current_data = config_entry.data
+        if current_data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_UCM:
+            return await self.async_step_ucm_auth(user_input)
         is_gns_device = current_data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_GNS_NAS
 
         if user_input is not None:
