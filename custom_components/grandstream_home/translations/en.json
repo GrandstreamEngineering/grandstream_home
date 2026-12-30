@@ -20,7 +20,13 @@
             "unknown": "Unknown Error",
             "unsupported_ucm": "Expected a UCM630x PBX with a serial number",
             "wrong_ucm": "The PBX serial number does not match this entry",
-            "invalid_snmp": "Unable to read SNMPv3 health metrics; verify account and network access",
+            "snmp_credentials": "Enter an SNMPv3 username and authentication and privacy passphrases of at least eight characters.",
+            "snmp_timeout": "No SNMP response. Verify UDP port 161, firewall access, and the PBX SNMP listener.",
+            "snmp_auth": "SNMPv3 authentication or privacy failed. Verify the username, SHA authentication, AES-128 privacy, and both passphrases.",
+            "snmp_access": "SNMPv3 access denied. Verify the read-only user has access to the UCM MIB.",
+            "snmp_client": "The SNMP client could not construct or send the request. Check Home Assistant logs and the integration version.",
+            "snmp_request": "The PBX or SNMP library reported a request error. Check SNMP configuration and firmware compatibility.",
+            "snmp_no_metrics": "The PBX answered SNMP but returned no supported UCM health metrics. Verify firmware and MIB access.",
             "ucm_invalid_auth": "The PBX rejected the API username or password. Use a dedicated user from HTTPS API Settings (New), not the web-admin account.",
             "ucm_network_error": "Cannot reach the PBX HTTPS API. Check the address, port, firewall and whether the new HTTPS API is enabled.",
             "ucm_timeout": "The PBX HTTPS API did not respond in time. Check network access, firewall and the PBX API settings.",
@@ -130,6 +136,7 @@
                     "ucm_push": "Enable experimental live PBX event monitoring"
                 },
                 "data_description": {
+                    "password": "Leave blank on reconfigure to retain the stored password if the PBX address, port, account and TLS setting are unchanged. Enter a password for initial setup, reauthentication or connection changes.",
                     "verify_ssl": "Keep enabled for a trusted certificate; disabling verification is only appropriate on a trusted isolated LAN.",
                     "ucm_call_control": "Allow explicitly targeted local call initiation and transfer. Does not change incoming call handling.",
                     "ucm_snmp_auth": "SHA authentication passphrase (8 or more characters). Leave blank on reconfigure to retain existing value.",

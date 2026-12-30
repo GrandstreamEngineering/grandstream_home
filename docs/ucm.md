@@ -63,9 +63,20 @@ For SNMPv3, enable SNMP in **System Settings → SNMP** and create a read-only
 user with SHA authentication and AES-128 privacy (authPriv). Supply the
 username and separate authentication/privacy passphrases, plus the SNMP port
 (default 161). Allow the UCM UDP port only from the HA network.
+On reconfigure, leave the HTTPS API password blank to retain it when the
+address, port, account and TLS setting are unchanged. SNMP passphrases can
+also be left blank for an unchanged SNMP endpoint and account. Saved secrets
+are never prefilled into the form.
 There is no SNMPv1/v2c fallback. If SNMP reads fail, HTTP monitoring stays
 available. The SNMP trunk table's row index may differ from the HTTPS trunk
 index; statuses are matched by unique names.
+
+During setup, a local client error indicates that the query could not be
+constructed or sent; a timeout indicates no SNMP response (some devices also
+silently drop invalid credentials). Authentication/privacy and access-denied
+reports are shown separately. If the PBX responds but supplies no supported
+metrics, check firmware and MIB permissions. No raw SNMP credentials or
+library exception details are included in the errors.
 
 Unreturned values remain unknown, not zero or healthy. Failed HTTP polling
 marks the coordinator's entities unavailable; a dedicated connectivity binary

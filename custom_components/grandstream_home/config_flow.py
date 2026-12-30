@@ -156,7 +156,12 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     vol.Required(CONF_HOST): cv.string,
                     vol.Required(CONF_NAME): cv.string,
                     vol.Required(CONF_DEVICE_TYPE, default=DEVICE_TYPE_GDS): vol.In(
-                        [DEVICE_TYPE_GDS, DEVICE_TYPE_GSC, DEVICE_TYPE_GNS_NAS, DEVICE_TYPE_UCM]
+                        [
+                            DEVICE_TYPE_GDS,
+                            DEVICE_TYPE_GSC,
+                            DEVICE_TYPE_GNS_NAS,
+                            DEVICE_TYPE_UCM,
+                        ]
                     ),
                 }
             ),
@@ -183,7 +188,7 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if not validate_ip_address(host):
                 errors[CONF_HOST] = "invalid_host"
             username = user_input[CONF_USERNAME].strip()
-            password = user_input[CONF_PASSWORD]
+            password = user_input.get(CONF_PASSWORD, "")
             port = (
                 current.get(CONF_PORT, DEFAULT_UCM_PORT)
                 if self.source == config_entries.SOURCE_REAUTH
@@ -194,6 +199,19 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 if self.source == config_entries.SOURCE_REAUTH
                 else user_input[CONF_VERIFY_SSL]
             )
+            if (
+                not password
+                and existing
+                and self.source == config_entries.SOURCE_RECONFIGURE
+                and host == current.get(CONF_HOST)
+                and port == current.get(CONF_PORT, DEFAULT_UCM_PORT)
+                and username == current.get(CONF_USERNAME)
+                and verify == current.get(CONF_VERIFY_SSL, True)
+            ):
+                password = decrypt_password(
+                    current.get(CONF_PASSWORD, ""),
+                    existing.unique_id or existing.entry_id,
+                )
             if not username or not password:
                 errors["base"] = "ucm_invalid_auth"
             if not errors:
@@ -269,14 +287,28 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         data[CONF_UCM_PUSH] = current.get(CONF_UCM_PUSH, False)
                     elif user_input.get(CONF_UCM_SNMP):
                         snmp_user = user_input.get(CONF_UCM_SNMP_USER, "").strip()
-                        auth = user_input.get(CONF_UCM_SNMP_AUTH) or decrypt_password(
-                            current.get(CONF_UCM_SNMP_AUTH, ""), unique_id
+                        reuse_snmp = (
+                            host == current.get(CONF_HOST)
+                            and snmp_user == current.get(CONF_UCM_SNMP_USER)
+                            and user_input.get(CONF_UCM_SNMP_PORT, 161)
+                            == current.get(CONF_UCM_SNMP_PORT, 161)
                         )
-                        priv = user_input.get(CONF_UCM_SNMP_PRIV) or decrypt_password(
-                            current.get(CONF_UCM_SNMP_PRIV, ""), unique_id
+                        auth = user_input.get(CONF_UCM_SNMP_AUTH) or (
+                            decrypt_password(
+                                current.get(CONF_UCM_SNMP_AUTH, ""), unique_id
+                            )
+                            if reuse_snmp
+                            else ""
+                        )
+                        priv = user_input.get(CONF_UCM_SNMP_PRIV) or (
+                            decrypt_password(
+                                current.get(CONF_UCM_SNMP_PRIV, ""), unique_id
+                            )
+                            if reuse_snmp
+                            else ""
                         )
                         if not snmp_user or len(auth) < 8 or len(priv) < 8:
-                            errors["base"] = "invalid_snmp"
+                            errors["base"] = "snmp_credentials"
                         else:
                             snmp = UCMSNMPClient(
                                 host,
@@ -287,13 +319,12 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             )
                             try:
                                 if not await snmp.metrics():
-                                    errors["base"] = "invalid_snmp"
-                            except UCMSNMPError:
+                                    errors["base"] = "snmp_no_metrics"
+                            except UCMSNMPError as err:
                                 _LOGGER.warning(
-                                    "UCM SNMPv3 setup probe failed; check UDP port, "
-                                    "SNMPv3 credentials and SHA/AES-128 settings"
+                                    "UCM SNMPv3 setup probe failed: %s", err
                                 )
-                                errors["base"] = "invalid_snmp"
+                                errors["base"] = err.error_key
                             finally:
                                 snmp.close()
                         if not errors:
@@ -367,9 +398,11 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     vol.Required(
                         CONF_USERNAME, default=value(CONF_USERNAME, "")
                     ): cv.string,
-                    vol.Required(CONF_PASSWORD): TextSelector(
-                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
-                    ),
+                    (
+                        vol.Optional(CONF_PASSWORD)
+                        if existing
+                        else vol.Required(CONF_PASSWORD)
+                    ): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
                     vol.Required(
                         CONF_VERIFY_SSL, default=value(CONF_VERIFY_SSL, True)
                     ): cv.boolean,
@@ -752,8 +785,6 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     if flow_mac and current_mac and flow_mac == current_mac:
                         should_abort = True
                         reason = f"same MAC in name: {flow_mac}"
-
-
 
             if should_abort:
                 flows_to_abort.append((flow["flow_id"], reason))

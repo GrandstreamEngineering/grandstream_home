@@ -20,7 +20,13 @@
             "unknown": "未知错误",
             "unsupported_ucm": "需要具有序列号的 UCM630x PBX",
             "wrong_ucm": "PBX 序列号与配置不匹配",
-            "invalid_snmp": "无法获取 SNMPv3 监控数据，请检查账户和网络连接",
+            "snmp_credentials": "请输入 SNMPv3 用户名和至少八个字符的认证及加密密码。",
+            "snmp_timeout": "SNMP 无响应。请检查 UDP 161 端口、防火墙及 PBX SNMP 服务。",
+            "snmp_auth": "SNMPv3 认证或加密失败。请检查用户名、SHA、AES-128 及密码。",
+            "snmp_access": "SNMPv3 访问被拒绝。请检查只读用户的 UCM MIB 权限。",
+            "snmp_client": "SNMP 客户端无法构建或发送请求。请检查日志及集成版本。",
+            "snmp_request": "PBX 或 SNMP 库报告请求错误。请检查配置及固件兼容性。",
+            "snmp_no_metrics": "PBX 已响应 SNMP，但未返回受支持的 UCM 监控数据。请检查固件及 MIB 权限。",
             "ucm_invalid_auth": "PBX 拒绝了 API 用户名或密码。请使用新版 HTTPS API 设置中的专用用户，而不是 Web 管理员账户。",
             "ucm_network_error": "无法连接 PBX HTTPS API。请检查地址、端口、防火墙及新版 HTTPS API 是否启用。",
             "ucm_timeout": "PBX HTTPS API 请求超时。请检查网络访问、防火墙和 PBX API 设置。",
@@ -130,6 +136,7 @@
                     "ucm_push": "启用实验性 PBX 实时事件监控"
                 },
                 "data_description": {
+                    "password": "重新配置时，如果 PBX 地址、端口、账户及 TLS 设置不变，可留空以保留原密码。初次设置、重新验证或连接信息变更时请输入密码。",
                     "ucm_push": "可选 WebSocket 通知；不可用时继续轮询。"
                 }
             }

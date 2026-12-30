@@ -498,3 +498,72 @@ async def test_extension_device_names_and_registry_id_preservation(local_hass):
     updated = registry.async_get(extension.id)
     assert updated.name == "New Office (1000)" and updated.name_by_user == "Custom name"
     await coordinator.async_shutdown()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", [None, "host", "port", "username", "verify_ssl"])
+async def test_reconfigure_reuses_password_only_for_same_connection(local_hass, change):
+    from custom_components.grandstream_home.utils import (
+        decrypt_password,
+        encrypt_password,
+    )
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="ucm_synthetic",
+        title="PBX",
+        data={
+            "device_type": "UCM",
+            "host": "192.0.2.1",
+            "port": 8089,
+            "username": "test",
+            "verify_ssl": True,
+            "password": encrypt_password("test-secret", "ucm_synthetic"),
+        },
+    )
+    entry.add_to_hass(local_hass)
+    flow = GrandstreamConfigFlow()
+    flow.hass = local_hass
+    flow.handler = DOMAIN
+    flow.flow_id = "reconfigure-flow"
+    flow.context = {
+        "source": config_entries.SOURCE_RECONFIGURE,
+        "entry_id": entry.entry_id,
+    }
+    form = await flow.async_step_ucm_auth()
+    password_key = next(
+        key for key in form["data_schema"].schema if str(key) == "password"
+    )
+    import voluptuous as vol
+
+    assert isinstance(password_key, vol.Optional)
+    assert password_key.default is vol.UNDEFINED
+    values = {"host": "192.0.2.1", "port": 8089, "username": "test", "verify_ssl": True}
+    if change:
+        values[change] = {
+            "host": "192.0.2.2",
+            "port": 8090,
+            "username": "other",
+            "verify_ssl": False,
+        }[change]
+    with (
+        patch(
+            "custom_components.grandstream_home.config_flow.UCMClient",
+            return_value=fake_api(),
+        ) as client,
+        patch("custom_components.grandstream_home.config_flow.async_get_clientsession"),
+        patch.object(flow, "async_update_reload_and_abort") as update,
+    ):
+        result = await flow.async_step_ucm_auth(values)
+    if change:
+        assert result["errors"] == {"base": "ucm_invalid_auth"}
+        client.assert_not_called()
+        update.assert_not_called()
+    else:
+        assert client.call_args.args[4] == "test-secret"
+        assert (
+            decrypt_password(
+                update.call_args.kwargs["data_updates"]["password"], "ucm_synthetic"
+            )
+            == "test-secret"
+        )

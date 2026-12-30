@@ -24,7 +24,9 @@ from pysnmp.hlapi.v3arch.asyncio import (
     usmHMACSHAAuthProtocol,
     walk_cmd,
 )
+from pysnmp.proto import errind
 from pysnmp.proto.rfc1905 import EndOfMibView, NoSuchInstance, NoSuchObject
+from pysnmp.smi import view
 
 OID_ROOT = "1.3.6.1.4.1.12581.2"
 OIDS = {
@@ -47,7 +49,45 @@ OIDS = {
 
 
 class UCMSNMPError(Exception):
-    """Unable to retrieve PBX SNMP metrics."""
+    """A sanitized, actionable SNMP failure."""
+
+    def __init__(self, error_key: str):
+        self.error_key = error_key
+        super().__init__(error_key)
+
+
+def _check_response(error: Any, status: Any) -> None:
+    if error in (errind.requestTimedOut, errind.emptyResponse):
+        raise UCMSNMPError("snmp_timeout")
+    if error in (
+        errind.unknownUserName,
+        errind.unknownSecurityName,
+        errind.wrongDigest,
+        errind.authenticationFailure,
+        errind.authenticationError,
+        errind.decryptionError,
+        errind.unsupportedSecurityLevel,
+    ):
+        raise UCMSNMPError("snmp_auth")
+    if error in (errind.noAccessEntry, errind.notInView, errind.noSuchView):
+        raise UCMSNMPError("snmp_access")
+    if error:
+        raise UCMSNMPError("snmp_request")
+    if status:
+        if int(status) in (6, 16):
+            raise UCMSNMPError("snmp_access")
+        raise UCMSNMPError("snmp_request")
+
+
+def _prepare_engine() -> SnmpEngine:
+    """Load local PySNMP MIBs outside Home Assistant's event loop."""
+    engine = SnmpEngine()
+    mib_view = view.MibViewController(
+        engine.message_dispatcher.mib_instrum_controller.get_mib_builder()
+    )
+    engine.cache["mibViewController"] = mib_view
+    mib_view.mibBuilder.load_modules()
+    return engine
 
 
 class UCMSNMPClient:
@@ -58,7 +98,7 @@ class UCMSNMPClient:
     ):
         self.host = host
         self.port = port
-        self.engine = SnmpEngine()
+        self.engine: SnmpEngine | None = None
         self.auth = UsmUserData(
             username,
             authKey=auth_key,
@@ -66,6 +106,11 @@ class UCMSNMPClient:
             authProtocol=usmHMACSHAAuthProtocol,
             privProtocol=usmAesCfb128Protocol,
         )
+
+    async def _get_engine(self) -> SnmpEngine:
+        if self.engine is None:
+            self.engine = await asyncio.to_thread(_prepare_engine)
+        return self.engine
 
     async def metrics(self) -> dict[str, Any]:
         """Read only documented metrics; never expose private SNMP values or errors."""
@@ -79,17 +124,19 @@ class UCMSNMPClient:
                 (self.host, self.port), timeout=3, retries=1
             )
             error, status, _, bindings = await get_cmd(
-                self.engine,
+                await self._get_engine(),
                 self.auth,
                 target,
                 ContextData(),
-                *(ObjectType(ObjectIdentity(f"{OID_ROOT}.{oid}")) for oid in OIDS),
+                *(
+                    ObjectType(ObjectIdentity(f"{OID_ROOT}.{oid}"))
+                    for oid in OIDS.values()
+                ),
                 lookupMib=False,
             )
-        except Exception:  # noqa: BLE001 - SNMP failure must not block HTTPS telemetry
-            raise UCMSNMPError("SNMP request failed") from None
-        if error or status:
-            raise UCMSNMPError("SNMP request failed")
+        except Exception:  # noqa: BLE001 - never expose raw library errors
+            raise UCMSNMPError("snmp_client") from None
+        _check_response(error, status)
         reverse = {f"{OID_ROOT}.{oid}": key for key, oid in OIDS.items()}
         result = {}
         for oid, value in bindings:
@@ -131,8 +178,7 @@ class UCMSNMPClient:
                         maxRows=256,
                         maxCalls=256,
                     ):
-                        if error or status:
-                            raise UCMSNMPError("SNMP trunk table request failed")
+                        _check_response(error, status)
                         for oid, value in bindings:
                             oid_text = str(oid)
                             if not oid_text.startswith(prefix + ".") or isinstance(
@@ -141,8 +187,12 @@ class UCMSNMPClient:
                                 continue
                             values[oid_text[len(prefix) + 1 :]] = value.prettyPrint()
                     columns.append(values)
+        except UCMSNMPError:
+            raise
+        except TimeoutError:
+            raise UCMSNMPError("snmp_timeout") from None
         except Exception:  # noqa: BLE001 - an SNMP error must not break HTTP polling
-            raise UCMSNMPError("SNMP trunk table request failed") from None
+            raise UCMSNMPError("snmp_client") from None
         names, states = columns
         result = {}
         for idx, name in names.items():
@@ -151,4 +201,6 @@ class UCMSNMPClient:
         return result
 
     def close(self) -> None:
-        self.engine.close_dispatcher()
+        if self.engine is not None:
+            self.engine.close_dispatcher()
+            self.engine = None

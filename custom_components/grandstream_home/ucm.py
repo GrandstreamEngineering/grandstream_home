@@ -332,16 +332,16 @@ class UCMCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             try:
                 result["snmp"] = await self.snmp.metrics()
                 self._optional_error("snmp", None)
-            except UCMSNMPError:
+            except UCMSNMPError as err:
                 result["snmp"] = None
-                self._optional_error("snmp", "SNMPv3 system health query failed")
+                self._optional_error("snmp", str(err))
             if result["snmp"] is not None:
                 try:
                     result["snmp_trunks"] = await self.snmp.trunk_states()
                     self._optional_error("snmp_trunks", None)
-                except UCMSNMPError:
+                except UCMSNMPError as err:
                     result["snmp_trunks"] = None
-                    self._optional_error("snmp_trunks", "SNMPv3 trunk query failed")
+                    self._optional_error("snmp_trunks", str(err))
         self._refresh_extension_names(result["accounts"])
         self._polled = result
         return self._with_push(result, started=started)
