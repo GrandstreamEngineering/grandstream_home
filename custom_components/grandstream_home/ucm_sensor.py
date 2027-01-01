@@ -251,6 +251,19 @@ class UCMTrunkStatus(UCMSensor):
         return fields
 
 
+class UCMPhoneInventory(UCMSensor):
+    """Zero Config inventory is not a claim of registration or reachability."""
+
+    def __init__(self, coordinator):
+        super().__init__(coordinator,"phone_inventory","Zero Config phones",
+                         lambda d: count(d.get("phone_inventory")),diagnostic=True)
+
+    @property
+    def extra_state_attributes(self):
+        rows = self.coordinator.data.get("phone_inventory")
+        return {"phones": rows} if rows is not None else {}
+
+
 @callback
 def async_setup_ucm_sensors(
     coordinator: UCMCoordinator, async_add_entities: AddConfigEntryEntitiesCallback
@@ -389,6 +402,8 @@ def async_setup_ucm_sensors(
                     measurement=key in PBX_COUNT_FIELDS,
                 )
             )
+    if "phone_inventory" in coordinator.data:
+        sensors.append(UCMPhoneInventory(coordinator))
     async_add_entities(sensors)
     seen: set[str] = set()
     seen_trunks: set[tuple[str, str]] = set()
@@ -396,6 +411,7 @@ def async_setup_ucm_sensors(
 
     @callback
     def add_dynamic() -> None:
+        seen.difference_update(coordinator.retired_extensions)
         entities = []
         for ext in coordinator.data["accounts"]:
             if ext in seen:

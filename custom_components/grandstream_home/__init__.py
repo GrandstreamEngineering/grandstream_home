@@ -35,6 +35,7 @@ from .const import (
     DEVICE_TYPE_GDS,
     DEVICE_TYPE_GNS_NAS,
     DEVICE_TYPE_UCM,
+    DEVICE_TYPE_PHONE,
     DOMAIN,
 )
 from .coordinator import GrandstreamCoordinator
@@ -43,6 +44,7 @@ from .error import GrandstreamHAControlDisabledError
 from .receiver import GsWebhookCommandReceiver, GsWebhookStatusReceiver
 from .services import async_setup_services
 from .ucm import async_setup_ucm, async_unload_ucm
+from .phone import async_setup_phone, async_unload_phone
 from .utils import decrypt_password, generate_unique_id, get_device_by_identifier_compat
 
 _LOGGER = logging.getLogger(__name__)
@@ -343,7 +345,11 @@ def _extract_mac_address(api: Any) -> str:
 
 
 async def _handle_existing_device(
-    hass: HomeAssistant, config_entry_id: str, unique_id: str, name: str, device_type: str
+    hass: HomeAssistant,
+    config_entry_id: str,
+    unique_id: str,
+    name: str,
+    device_type: str,
 ) -> None:
     """Check and update existing device if found."""
     device_registry = dr.async_get(hass)
@@ -387,6 +393,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: GrandstreamConfigEntry) 
     """Set up Grandstream Home integration."""
     if entry.data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_UCM:
         return await async_setup_ucm(hass, entry)
+    if entry.data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_PHONE:
+        return await async_setup_phone(hass, entry)
     try:
         _LOGGER.debug("Starting integration initialization: %s", entry.entry_id)
 
@@ -739,6 +747,8 @@ async def async_unload_entry(
     """Unload config entry."""
     if entry.data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_UCM:
         return await async_unload_ucm(hass, entry)
+    if entry.data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_PHONE:
+        return await async_unload_phone(hass, entry)
     # Get device type and API instance before unloading
     device_type = entry.data.get(CONF_DEVICE_TYPE, DEVICE_TYPE_GDS)
     api = _get_api_from_hass_data(hass, entry.entry_id)
@@ -765,7 +775,7 @@ async def async_remove_entry(
     We use it to trigger a re-discovery for manually added devices, ensuring they
     appear in the discovery list after deletion (similar to discovered devices).
     """
-    if entry.data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_UCM:
+    if entry.data.get(CONF_DEVICE_TYPE) in {DEVICE_TYPE_UCM, DEVICE_TYPE_PHONE}:
         return
 
     # Only trigger re-discovery for manually added devices (not discovered)
@@ -940,4 +950,19 @@ async def _set_data_receiver(
         command_webhook_url,
     )
 
+    return True
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: GrandstreamConfigEntry, device
+) -> bool:
+    """Permit removing stale logical extensions, never active PBX/phone devices."""
+    if entry.data.get(CONF_DEVICE_TYPE) != DEVICE_TYPE_UCM:
+        return False
+    coordinator = (getattr(entry, "runtime_data", None) or {}).get("ucm")
+    if not coordinator or not coordinator.can_remove_extension(device):
+        return False
+    extension = coordinator._extension_from_device(device)
+    if extension:
+        coordinator.retired_extensions.add(extension)
     return True

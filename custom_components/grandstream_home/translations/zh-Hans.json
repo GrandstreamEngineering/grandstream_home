@@ -38,7 +38,21 @@
             "ucm_unsupported_action": "PBX 固件不支持所需的 API 操作。请参阅 Home Assistant 日志。",
             "ucm_busy": "PBX 正忙或请求过于频繁。请至少等待一分钟后重试。",
             "ucm_api_error": "PBX 返回意外 API 错误。请参阅 Home Assistant 日志中的操作及状态码。",
-            "ucm_invalid_response": "PBX 返回无效或意外的 API 数据。请检查 API 端点和固件，并参阅 Home Assistant 日志。"
+            "ucm_invalid_response": "PBX 返回无效或意外的 API 数据。请检查 API 端点和固件，并参阅 Home Assistant 日志。",
+            "phone_invalid_auth": "话机身份验证失败。",
+            "phone_wp820_invalid_auth": "WP820 API 登录或硬件身份验证失败。请使用文档中的 gmiadmin 用户名和话机现有管理员密码。不会自动重试。",
+            "phone_gxv_invalid_auth": "GXV34xx API 登录失败。仅在您授权管理员级访问时，使用文档中的 gmiadmin 用户名和话机现有管理员密码。受限 Web 用户可能无权访问 API。",
+            "phone_locked": "话机账户已锁定，请等待解锁。",
+            "phone_unsupported": "不兼容的话机型号。",
+            "phone_wrong_device": "话机身份不匹配。",
+            "phone_default_password": "请先设置非默认 Web 密码。",
+            "phone_unverified_control": "该型号未验证控制功能，请关闭控制。",
+            "phone_certificate_untrusted": "话机 HTTPS 证书不受信任或与访问地址不匹配。请安装受信任的设备证书，或输入独立验证的 SHA-256 指纹。这不是密码错误。",
+            "phone_certificate_mismatch": "话机证书与配置的 SHA-256 指纹不匹配。请独立验证设备及新证书后再更新指纹。",
+            "phone_tls_handshake": "HTTPS 握手失败。请检查话机是否启用 HTTPS 及 TLS 设置是否兼容。",
+            "phone_connection": "无法读取话机 API，请检查 HTTPS、防火墙、证书和固件。",
+            "phone_invalid_fingerprint": "请输入有效的 SHA-256 十六进制指纹。",
+            "phone_permission_denied": "已登录，但该账户无权读取所需的话机数据。请检查 Web 账户权限。"
         },
         "flow_title": "{name}",
         "step": {
@@ -111,7 +125,7 @@
                     "name": "设备名称"
                 },
                 "data_description": {
-                    "device_type": "GDS（门禁）、GSC（门口机）、GNS（网络存储）或 UCM（电话交换机）",
+                    "device_type": "GDS（门禁）、GSC（门口机）、GNS（网络存储）、UCM（电话交换机）或 PHONE（话机）",
                     "host": "设备的IP地址或主机名",
                     "name": "设备的友好名称"
                 },
@@ -133,11 +147,32 @@
                     "ucm_snmp_user": "SNMPv3 用户名",
                     "ucm_snmp_auth": "SNMPv3 认证密码",
                     "ucm_snmp_priv": "SNMPv3 加密密码",
-                    "ucm_push": "启用实验性 PBX 实时事件监控"
+                    "ucm_push": "启用实验性 PBX 实时事件监控",
+                    "ucm_discover_phones": "通过 Zero Config 发现话机"
                 },
                 "data_description": {
                     "password": "重新配置时，如果 PBX 地址、端口、账户及 TLS 设置不变，可留空以保留原密码。初次设置、重新验证或连接信息变更时请输入密码。",
-                    "ucm_push": "可选 WebSocket 通知；不可用时继续轮询。"
+                    "ucm_push": "可选 WebSocket 通知；不可用时继续轮询。",
+                    "ucm_discover_phones": "只读取设备列表，手动添加话机，不更改配置。"
+                }
+            },
+            "phone_auth": {
+                "title": "Grandstream 话机",
+                "description": "GXV34xx 和 WP820：文档中的 API 用户名为 gmiadmin，请使用话机现有管理员密码。GXV3470 实测表明受限 Web 用户无法登录此 API。即使 Home Assistant 仅进行只读访问，该凭据仍拥有管理员权限；仅在您同意 Home Assistant 保存该凭据时注册，否则仅使用 UCM 设备清单。其他话机优先使用现有受限 user 账户，必要时在 UCM Zero Config 设置 End-user Password 并启用话机的用户 Web 访问。保持 HTTPS 启用，不要使用 UCM API 或 SIP 密码。注册不会修改密码或集中配置。",
+                "data": {
+                    "host": "话机 IP 地址",
+                    "username": "话机 Web 用户名",
+                    "password": "话机 Web 密码",
+                    "verify_ssl": "验证 TLS 证书",
+                    "phone_control": "启用话机设置控制",
+                    "phone_fingerprint": "话机证书 SHA-256 指纹（可选）"
+                },
+                "data_description": {
+                    "password": "GXV34xx 和 WP820：gmiadmin 使用话机现有管理员密码。其他话机使用所选 Web 账户密码。重新配置且 IP、用户名和 TLS 设置不变时，可留空。",
+                    "verify_ssl": "验证证书信任关系和主机名。独立验证的 SHA-256 指纹优先于常规 CA 验证，即使此开关已启用。只有在受信任的隔离网络且接受风险时才关闭验证。",
+                    "phone_control": "关闭：仅监控。开启：允许 Home Assistant 修改受支持的显示和声音设置。",
+                    "phone_fingerprint": "使用独立验证的证书指纹。证书变更后需重新配置。",
+                    "username": "GXV34xx 默认使用 gmiadmin（管理员级 API 访问），其他话机默认使用受限 user。不会自动回退到管理员账户。"
                 }
             }
         }

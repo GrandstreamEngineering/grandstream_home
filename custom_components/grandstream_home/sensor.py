@@ -25,7 +25,7 @@ from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import GrandstreamConfigEntry
-from .const import CONF_DEVICE_TYPE, DEVICE_TYPE_GNS_NAS, DEVICE_TYPE_UCM, DOMAIN
+from .const import CONF_DEVICE_TYPE, DEVICE_TYPE_GNS_NAS, DEVICE_TYPE_PHONE, DEVICE_TYPE_UCM, DOMAIN
 from .coordinator import GrandstreamCoordinator
 from .device import GrandstreamDevice
 from .ucm_sensor import async_setup_ucm_sensors
@@ -412,6 +412,10 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up sensors from a config entry."""
+    if config_entry.data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_PHONE:
+        from .phone_entities import phone_sensors
+        async_add_entities(phone_sensors(config_entry.runtime_data["phone"]))
+        return
     if config_entry.data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_UCM:
         async_setup_ucm_sensors(config_entry.runtime_data["ucm"], async_add_entities)
         return

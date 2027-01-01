@@ -299,3 +299,22 @@ async def test_trunk_labels_and_descriptions_without_credentials():
         }
     ]
     assert "options" not in payloads[2]["json"]["request"]
+
+
+@pytest.mark.asyncio
+async def test_incomplete_account_inventory_disallows_pruning():
+    client, _ = client_with_responses(
+        *auth(),
+        reply(
+            {
+                "account": [{"extension": "1000"}, {"extension": "invalid"}],
+                "total_page": 1,
+            }
+        ),
+    )
+    assert len(await client.accounts()) == 1
+    assert client.accounts_inventory_complete is False
+    client, _ = client_with_responses(*auth(), reply({"account": [], "total_page": 2}))
+    with pytest.raises(UCMError):
+        await client.accounts()
+    assert client.accounts_inventory_complete is False

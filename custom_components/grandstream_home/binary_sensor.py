@@ -21,6 +21,7 @@ from .const import (
     DEVICE_FEATURES,
     DEVICE_TYPE_GDS,
     DEVICE_TYPE_UCM,
+    DEVICE_TYPE_PHONE,
     DI_ACTIVE_LEVEL,
     DI_MODE_ALARM,
     DI_MODE_DOOR_STATE,
@@ -157,6 +158,10 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up DI binary sensors from a config entry."""
+    if config_entry.data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_PHONE:
+        from .phone_entities import phone_binary_sensors
+        async_add_entities(phone_binary_sensors(config_entry.runtime_data["phone"]))
+        return
     if config_entry.data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_UCM:
         async_setup_ucm_binary_sensors(config_entry.runtime_data["ucm"], async_add_entities)
         return

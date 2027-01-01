@@ -35,6 +35,7 @@ from .const import (
     CONF_STATUS_WEBHOOK_ID,
     CONF_UCM_CALL_CONTROL,
     CONF_UCM_PUSH,
+    CONF_UCM_DISCOVER_PHONES,
     CONF_UCM_SNMP,
     CONF_UCM_SNMP_AUTH,
     CONF_UCM_SNMP_PORT,
@@ -55,10 +56,12 @@ from .const import (
     DEVICE_TYPE_GNS_NAS,
     DEVICE_TYPE_GSC,
     DEVICE_TYPE_UCM,
+    DEVICE_TYPE_PHONE,
     DOMAIN,
 )
 from .error import GrandstreamError, GrandstreamHAControlDisabledError
 from .ucm_api import UCMClient, UCMError
+from .phone_config import discover_phone, phone_auth
 from .ucm_snmp import UCMSNMPClient, UCMSNMPError
 from .utils import (
     decrypt_password,
@@ -93,6 +96,8 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._use_https: bool = True  # Track if using HTTPS protocol
         self._mac: str | None = None  # MAC address from discovery
         self._firmware_version: str | None = None  # Firmware version from discovery
+        self._phone_expected_mac: str | None = None
+        self._phone_expected_model: str | None = None
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -120,6 +125,8 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
                 if self._device_type == DEVICE_TYPE_UCM:
                     return await self.async_step_ucm_auth()
+                if self._device_type == DEVICE_TYPE_PHONE:
+                    return await self.async_step_phone_auth()
 
                 # Save original device model and map GSC to GDS internally
                 if self._device_type == DEVICE_TYPE_GSC:
@@ -161,12 +168,19 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             DEVICE_TYPE_GSC,
                             DEVICE_TYPE_GNS_NAS,
                             DEVICE_TYPE_UCM,
+                            DEVICE_TYPE_PHONE,
                         ]
                     ),
                 }
             ),
             errors=errors,
         )
+
+    async def async_step_integration_discovery(self, discovery_info):
+        return await discover_phone(self, discovery_info)
+
+    async def async_step_phone_auth(self, user_input=None):
+        return await phone_auth(self, user_input)
 
     async def async_step_ucm_auth(
         self, user_input: dict[str, Any] | None = None
@@ -266,6 +280,9 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             CONF_UCM_CALL_CONTROL, False
                         ),
                         CONF_UCM_PUSH: user_input.get(CONF_UCM_PUSH, False),
+                        CONF_UCM_DISCOVER_PHONES: user_input.get(
+                            CONF_UCM_DISCOVER_PHONES, True
+                        ),
                     }
                     if self.source == config_entries.SOURCE_REAUTH:
                         data.update(
@@ -285,6 +302,9 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             CONF_UCM_CALL_CONTROL, False
                         )
                         data[CONF_UCM_PUSH] = current.get(CONF_UCM_PUSH, False)
+                        data[CONF_UCM_DISCOVER_PHONES] = current.get(
+                            CONF_UCM_DISCOVER_PHONES, True
+                        )
                     elif user_input.get(CONF_UCM_SNMP):
                         snmp_user = user_input.get(CONF_UCM_SNMP_USER, "").strip()
                         reuse_snmp = (
@@ -412,6 +432,10 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     ): cv.boolean,
                     vol.Optional(
                         CONF_UCM_PUSH, default=value(CONF_UCM_PUSH, False)
+                    ): cv.boolean,
+                    vol.Optional(
+                        CONF_UCM_DISCOVER_PHONES,
+                        default=value(CONF_UCM_DISCOVER_PHONES, True),
                     ): cv.boolean,
                     vol.Optional(
                         CONF_UCM_SNMP, default=value(CONF_UCM_SNMP, False)
@@ -1736,6 +1760,8 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """
         _LOGGER.info("Starting reauthentication for %s", entry_data.get(CONF_HOST))
 
+        if entry_data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_PHONE:
+            return await self.async_step_phone_auth()
         if entry_data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_UCM:
             return await self.async_step_ucm_auth()
 
@@ -1877,6 +1903,8 @@ class GrandstreamConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="no_config_entry")
 
         current_data = config_entry.data
+        if current_data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_PHONE:
+            return await self.async_step_phone_auth(user_input)
         if current_data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_UCM:
             return await self.async_step_ucm_auth(user_input)
         is_gns_device = current_data.get(CONF_DEVICE_TYPE) == DEVICE_TYPE_GNS_NAS

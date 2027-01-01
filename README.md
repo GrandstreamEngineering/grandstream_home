@@ -256,3 +256,7 @@ See the [CHANGELOG.md](CHANGELOG.md) for a detailed history of changes.
 ## License
 
 Please see the [LICENSE](LICENSE) file for details.
+
+## Experimental unified handset beta
+
+See [handset setup, compatibility, and network requirements](docs/handsets.md).

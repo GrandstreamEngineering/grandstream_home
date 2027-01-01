@@ -38,7 +38,21 @@
             "ucm_unsupported_action": "PBX firmware does not support a required API action. See Home Assistant logs for the action.",
             "ucm_busy": "The PBX reports that it is busy or requests are too frequent. Wait at least a minute before retrying.",
             "ucm_api_error": "The PBX returned an unexpected API error. See Home Assistant logs for the action and numeric status.",
-            "ucm_invalid_response": "The PBX returned invalid or unexpected API data. Check the API endpoint and firmware. See Home Assistant logs."
+            "ucm_invalid_response": "The PBX returned invalid or unexpected API data. Check the API endpoint and firmware. See Home Assistant logs.",
+            "phone_invalid_auth": "Handset rejected login or web access is disabled. Check the user account and password.",
+            "phone_wp820_invalid_auth": "WP820 API authentication or hardware identity verification failed. Use the documented gmiadmin username with the existing handset administrator password. No automatic retry.",
+            "phone_gxv_invalid_auth": "GXV34xx API login failed. Try the documented gmiadmin identity with the existing handset administrator password only if you authorize administrator-backed access. A restricted web user may not have API access.",
+            "phone_locked": "Handset account is locked. Wait for the lockout to clear before trying again.",
+            "phone_unsupported": "This device did not report a compatible Grandstream handset model.",
+            "phone_wrong_device": "Handset identity differs from discovery or the existing entry.",
+            "phone_default_password": "Set a non-default handset web password before enrolling.",
+            "phone_unverified_control": "This model does not have validated settings controls. Turn controls off to try read-only monitoring.",
+            "phone_certificate_untrusted": "The handset HTTPS certificate is not trusted or does not match its address. Install a trusted device certificate or enter its independently verified SHA-256 fingerprint. This is not a password failure.",
+            "phone_certificate_mismatch": "The handset certificate does not match the configured SHA-256 fingerprint. Verify the device and its new certificate independently before updating the fingerprint.",
+            "phone_tls_handshake": "The HTTPS handshake failed. Check that HTTPS is enabled on the handset and that its TLS settings are compatible.",
+            "phone_connection": "The handset API could not be read. Check its IP, HTTPS firewall rule, certificate and firmware compatibility.",
+            "phone_invalid_fingerprint": "Enter the 64 hexadecimal digits of a SHA-256 certificate fingerprint, or leave it blank.",
+            "phone_permission_denied": "Login succeeded, but the handset refused a required read. Check account permissions and whether this firmware supports the selected API."
         },
         "flow_title": "{name}",
         "step": {
@@ -111,7 +125,7 @@
                     "name": "Device Name"
                 },
                 "data_description": {
-                    "device_type": "GDS (access), GSC (door station), GNS (storage), or UCM (PBX)",
+                    "device_type": "GDS (access), GSC (door station), GNS (storage), UCM (PBX), or PHONE (handset)",
                     "host": "IP address or hostname of the device",
                     "name": "Friendly name for the device"
                 },
@@ -133,7 +147,8 @@
                     "ucm_snmp_user": "SNMPv3 username",
                     "ucm_snmp_auth": "SNMPv3 authentication passphrase",
                     "ucm_snmp_priv": "SNMPv3 privacy passphrase",
-                    "ucm_push": "Enable experimental live PBX event monitoring"
+                    "ucm_push": "Enable experimental live PBX event monitoring",
+                    "ucm_discover_phones": "Discover handsets from Zero Config"
                 },
                 "data_description": {
                     "password": "Leave blank on reconfigure to retain the stored password if the PBX address, port, account and TLS setting are unchanged. Enter a password for initial setup, reauthentication or connection changes.",
@@ -141,7 +156,27 @@
                     "ucm_call_control": "Allow explicitly targeted local call initiation and transfer. Does not change incoming call handling.",
                     "ucm_snmp_auth": "SHA authentication passphrase (8 or more characters). Leave blank on reconfigure to retain existing value.",
                     "ucm_snmp_priv": "AES-128 privacy passphrase (8 or more characters). Leave blank on reconfigure to retain existing value.",
-                    "ucm_push": "Optional WebSocket notifications; HTTP polling continues if unavailable. Disable until tested on your firmware."
+                    "ucm_push": "Optional WebSocket notifications; HTTP polling continues if unavailable. Disable until tested on your firmware.",
+                    "ucm_discover_phones": "Read inventory only. Offers discovered phones for manual enrollment; never changes phone or PBX configuration."
+                }
+            },
+            "phone_auth": {
+                "title": "Grandstream handset",
+                "description": "GXV34xx and WP820: the documented API username is gmiadmin; use the handset administrator password. Testing on GXV3470 confirmed the restricted web user is not accepted by this API. This is administrator-level credential access even though Home Assistant only reads information. Enroll only if you accept storing that credential in Home Assistant; otherwise use UCM inventory alone. Other handsets: prefer the existing restricted user account. If needed, set End-user Password in UCM Zero Config and enable User Web Access on the handset. Keep HTTPS enabled. Never use UCM API or SIP credentials. Enrollment does not change passwords or provisioning.",
+                "data": {
+                    "host": "Handset IP address",
+                    "username": "Handset web username",
+                    "password": "Handset web password",
+                    "verify_ssl": "Verify TLS certificate",
+                    "phone_control": "Allow handset settings changes",
+                    "phone_fingerprint": "SHA-256 handset certificate fingerprint (optional)"
+                },
+                "data_description": {
+                    "password": "GXV34xx and WP820: existing handset administrator password for gmiadmin. Other models: the selected web account password. Leave blank on reconfigure only if IP, username and TLS settings are unchanged.",
+                    "verify_ssl": "Verify certificate trust and hostname. An independently verified SHA-256 fingerprint overrides normal CA validation even when this switch is on. Only disable verification on a trusted, isolated network if you accept the risk.",
+                    "phone_control": "Off = read-only monitoring. On = allow supported display and sound settings to be changed by Home Assistant.",
+                    "phone_fingerprint": "Use a fingerprint obtained independently from the handset certificate. This pins the certificate instead of CA validation. A changed certificate requires reconfiguration.",
+                    "username": "GXV34xx and WP820 default to gmiadmin (administrator-level API access). Other models default to the restricted user. No automatic fallback to admin."
                 }
             }
         }

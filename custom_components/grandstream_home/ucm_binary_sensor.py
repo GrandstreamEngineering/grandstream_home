@@ -115,6 +115,7 @@ def async_setup_ucm_binary_sensors(
 
     @callback
     def dynamic() -> None:
+        seen.difference_update(coordinator.retired_extensions)
         new = []
         for ext in coordinator.data["accounts"]:
             if ext in seen:

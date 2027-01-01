@@ -97,6 +97,7 @@ class UCMClient:
         self.verify_ssl = verify_ssl
         self._cookie: str | None = None
         self._lock = asyncio.Lock()
+        self.accounts_inventory_complete = False
 
     async def _post(self, action: str, **fields: Any) -> Any:
         """Send a request without redirecting or leaking response contents."""
@@ -243,10 +244,38 @@ class UCMClient:
                 total_pages = int(response.get("total_page", 1))
             except (ValueError, TypeError):
                 raise UCMError(f"{action} returned invalid pagination") from None
+            if not 0 <= total_pages <= 100 or (page < total_pages and not rows):
+                raise UCMError(f"{action} returned incomplete pagination")
             if page >= total_pages:
                 return items
             page += 1
         raise UCMError(f"{action} exceeded pagination limit")
+
+    async def zero_config_phones(self) -> list[dict[str, Any]]:
+        """Read the Zero Config inventory (available on tested UCM firmware)."""
+        from .phone_inventory import normalize_inventory
+
+        items = []
+        for page in range(1, 101):
+            fields = {} if page == 1 else {"page": str(page)}
+            response = await self._query("listZeroConfig", **fields)
+            if not isinstance(response, dict):
+                raise UCMError("Zero Config returned an invalid response")
+            lists = [value for value in response.values() if isinstance(value, list)]
+            if len(lists) != 1 or not all(isinstance(row, dict) for row in lists[0]):
+                raise UCMError("Zero Config returned an unrecognized inventory")
+            items.extend(lists[0])
+            try:
+                pages = int(response.get("total_page", 1))
+            except (TypeError, ValueError):
+                raise UCMError("Zero Config returned invalid pagination") from None
+            if not 0 <= pages <= 100:
+                raise UCMError("Zero Config returned invalid pagination")
+            if page >= pages:
+                return normalize_inventory(items)
+            if not lists[0]:
+                raise UCMError("Zero Config returned incomplete pagination")
+        raise UCMError("Zero Config exceeded pagination limit")
 
     async def accounts(self) -> list[dict[str, Any]]:
         """Read only allowlisted extension fields from the account inventory.
@@ -255,13 +284,18 @@ class UCMClient:
         options are mixed with live fields. Its unfiltered listAccount reply
         returns both. Do not request getSIPAccount (which includes secrets).
         """
+        self.accounts_inventory_complete = False
         rows = await self._list("listAccount", "account", omit_initial_page=True)
+        complete = True
+        seen = set()
         keys = ("extension", "account_type", "out_of_service", "status")
         result = []
         for row in rows:
             ext = str(row.get("extension", ""))
-            if not re.fullmatch(r"[0-9]{1,16}", ext):
+            if not re.fullmatch(r"[0-9]{1,16}", ext) or ext in seen:
+                complete = False
                 continue
+            seen.add(ext)
             safe = {k: row[k] for k in keys if k in row}
             name = row.get("fullname")
             if isinstance(name, str):
@@ -281,6 +315,7 @@ class UCMClient:
                         safe[key] = row[alias]
                         break
             result.append(safe)
+        self.accounts_inventory_complete = complete
         return result
 
     @staticmethod
