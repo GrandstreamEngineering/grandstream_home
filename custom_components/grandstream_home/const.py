@@ -39,6 +39,21 @@ CONF_FIRMWARE_VERSION = "firmware_version"  # Firmware version from discovery
 DEVICE_TYPE_GDS = "GDS"
 DEVICE_TYPE_GSC = "GSC"
 DEVICE_TYPE_GNS_NAS = "GNS"
+DEVICE_TYPE_UCM = "UCM"
+DEVICE_TYPE_PHONE = "PHONE"
+CONF_UCM_DISCOVER_PHONES = "ucm_discover_phones"
+CONF_PHONE_MAC = "phone_mac"
+CONF_PHONE_PBX_ID = "phone_pbx_id"
+CONF_PHONE_CONTROL = "phone_control"
+CONF_PHONE_FINGERPRINT = "phone_fingerprint"
+DEFAULT_UCM_PORT = 8089
+CONF_UCM_CALL_CONTROL = "ucm_call_control"
+CONF_UCM_PUSH = "ucm_push"
+CONF_UCM_SNMP = "ucm_snmp"
+CONF_UCM_SNMP_PORT = "ucm_snmp_port"
+CONF_UCM_SNMP_USER = "ucm_snmp_user"
+CONF_UCM_SNMP_AUTH = "ucm_snmp_auth"
+CONF_UCM_SNMP_PRIV = "ucm_snmp_priv"
 
 # Device Product Models
 PRODUCT_GDS3725 = "GDS3725"

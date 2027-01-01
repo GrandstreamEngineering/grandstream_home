@@ -17,7 +17,42 @@
             "invalid_port": "无效的端口号",
             "missing_rtsp_credentials": "启用 RTSP 时需要提供用户名和密码",
             "reauth_successful": "重新认证成功",
-            "unknown": "未知错误"
+            "unknown": "未知错误",
+            "unsupported_ucm": "需要具有序列号的 UCM630x PBX",
+            "wrong_ucm": "PBX 序列号与配置不匹配",
+            "snmp_credentials": "请输入 SNMPv3 用户名和至少八个字符的认证及加密密码。",
+            "snmp_timeout": "SNMP 无响应。请检查 UDP 161 端口、防火墙及 PBX SNMP 服务。",
+            "snmp_auth": "SNMPv3 认证或加密失败。请检查用户名、SHA、AES-128 及密码。",
+            "snmp_access": "SNMPv3 访问被拒绝。请检查只读用户的 UCM MIB 权限。",
+            "snmp_client": "SNMP 客户端无法构建或发送请求。请检查日志及集成版本。",
+            "snmp_request": "PBX 或 SNMP 库报告请求错误。请检查配置及固件兼容性。",
+            "snmp_no_metrics": "PBX 已响应 SNMP，但未返回受支持的 UCM 监控数据。请检查固件及 MIB 权限。",
+            "ucm_invalid_auth": "PBX 拒绝了 API 用户名或密码。请使用新版 HTTPS API 设置中的专用用户，而不是 Web 管理员账户。",
+            "ucm_network_error": "无法连接 PBX HTTPS API。请检查地址、端口、防火墙及新版 HTTPS API 是否启用。",
+            "ucm_timeout": "PBX HTTPS API 请求超时。请检查网络访问、防火墙和 PBX API 设置。",
+            "ucm_tls_error": "TLS 握手或证书验证失败。请检查 PBX HTTPS 证书及端口。",
+            "ucm_access_denied": "HTTPS 端点拒绝访问。请检查 API 允许列表和权限。HTTP 状态请参阅 Home Assistant 日志。",
+            "ucm_http_error": "PBX 返回 HTTP 错误。请确认新版 HTTPS API 已启用且端口正确。HTTP 状态请参阅 Home Assistant 日志。",
+            "ucm_permission_denied": "API 账户缺少所需权限。监控需要状态和分机权限。被拒绝的 API 操作请参阅 Home Assistant 日志。",
+            "ucm_login_restricted": "PBX 限制了 API 登录。重试前请检查新版 HTTPS API 用户、IP 允许列表及黑名单。",
+            "ucm_unsupported_action": "PBX 固件不支持所需的 API 操作。请参阅 Home Assistant 日志。",
+            "ucm_busy": "PBX 正忙或请求过于频繁。请至少等待一分钟后重试。",
+            "ucm_api_error": "PBX 返回意外 API 错误。请参阅 Home Assistant 日志中的操作及状态码。",
+            "ucm_invalid_response": "PBX 返回无效或意外的 API 数据。请检查 API 端点和固件，并参阅 Home Assistant 日志。",
+            "phone_invalid_auth": "话机身份验证失败。",
+            "phone_wp820_invalid_auth": "WP820 API 登录或硬件身份验证失败。请使用文档中的 gmiadmin 用户名和话机现有管理员密码。不会自动重试。",
+            "phone_gxv_invalid_auth": "GXV34xx API 登录失败。仅在您授权管理员级访问时，使用文档中的 gmiadmin 用户名和话机现有管理员密码。受限 Web 用户可能无权访问 API。",
+            "phone_locked": "话机账户已锁定，请等待解锁。",
+            "phone_unsupported": "不兼容的话机型号。",
+            "phone_wrong_device": "话机身份不匹配。",
+            "phone_default_password": "请先设置非默认 Web 密码。",
+            "phone_unverified_control": "该型号未验证控制功能，请关闭控制。",
+            "phone_certificate_untrusted": "话机 HTTPS 证书不受信任或与访问地址不匹配。请安装受信任的设备证书，或输入独立验证的 SHA-256 指纹。这不是密码错误。",
+            "phone_certificate_mismatch": "话机证书与配置的 SHA-256 指纹不匹配。请独立验证设备及新证书后再更新指纹。",
+            "phone_tls_handshake": "HTTPS 握手失败。请检查话机是否启用 HTTPS 及 TLS 设置是否兼容。",
+            "phone_connection": "无法读取话机 API，请检查 HTTPS、防火墙、证书和固件。",
+            "phone_invalid_fingerprint": "请输入有效的 SHA-256 十六进制指纹。",
+            "phone_permission_denied": "已登录，但该账户无权读取所需的话机数据。请检查 Web 账户权限。"
         },
         "flow_title": "{name}",
         "step": {
@@ -90,12 +125,55 @@
                     "name": "设备名称"
                 },
                 "data_description": {
-                    "device_type": "选择设备类型: GDS (门禁设备) 或 GNS (网络存储)",
+                    "device_type": "GDS（门禁）、GSC（门口机）、GNS（网络存储）、UCM（电话交换机）或 PHONE（话机）",
                     "host": "设备的IP地址或主机名",
                     "name": "设备的友好名称"
                 },
                 "description": "请输入您的设备信息",
                 "title": "添加 Grandstream 设备"
+            },
+            "ucm_auth": {
+                "title": "Grandstream UCM API",
+                "description": "请使用专用的 HTTPS API 账户。可选的 SNMPv3 健康监控需要只读 SHA/AES-128 账户。呼叫控制服务默认禁用。",
+                "data": {
+                    "host": "PBX IP 地址",
+                    "port": "HTTPS API 端口",
+                    "username": "API 用户名",
+                    "password": "API 密码",
+                    "verify_ssl": "验证 TLS 证书",
+                    "ucm_call_control": "启用本地呼叫服务",
+                    "ucm_snmp": "启用 SNMPv3 诊断",
+                    "ucm_snmp_port": "SNMP 端口",
+                    "ucm_snmp_user": "SNMPv3 用户名",
+                    "ucm_snmp_auth": "SNMPv3 认证密码",
+                    "ucm_snmp_priv": "SNMPv3 加密密码",
+                    "ucm_push": "启用实验性 PBX 实时事件监控",
+                    "ucm_discover_phones": "通过 Zero Config 发现话机"
+                },
+                "data_description": {
+                    "password": "重新配置时，如果 PBX 地址、端口、账户及 TLS 设置不变，可留空以保留原密码。初次设置、重新验证或连接信息变更时请输入密码。",
+                    "ucm_push": "可选 WebSocket 通知；不可用时继续轮询。",
+                    "ucm_discover_phones": "只读取设备列表，手动添加话机，不更改配置。"
+                }
+            },
+            "phone_auth": {
+                "title": "Grandstream 话机",
+                "description": "GXV34xx 和 WP820：文档中的 API 用户名为 gmiadmin，请使用话机现有管理员密码。GXV3470 实测表明受限 Web 用户无法登录此 API。即使 Home Assistant 仅进行只读访问，该凭据仍拥有管理员权限；仅在您同意 Home Assistant 保存该凭据时注册，否则仅使用 UCM 设备清单。其他话机优先使用现有受限 user 账户，必要时在 UCM Zero Config 设置 End-user Password 并启用话机的用户 Web 访问。保持 HTTPS 启用，不要使用 UCM API 或 SIP 密码。注册不会修改密码或集中配置。",
+                "data": {
+                    "host": "话机 IP 地址",
+                    "username": "话机 Web 用户名",
+                    "password": "话机 Web 密码",
+                    "verify_ssl": "验证 TLS 证书",
+                    "phone_control": "启用话机设置控制",
+                    "phone_fingerprint": "话机证书 SHA-256 指纹（可选）"
+                },
+                "data_description": {
+                    "password": "GXV34xx 和 WP820：gmiadmin 使用话机现有管理员密码。其他话机使用所选 Web 账户密码。重新配置且 IP、用户名和 TLS 设置不变时，可留空。",
+                    "verify_ssl": "验证证书信任关系和主机名。独立验证的 SHA-256 指纹优先于常规 CA 验证，即使此开关已启用。只有在受信任的隔离网络且接受风险时才关闭验证。",
+                    "phone_control": "关闭：仅监控。开启：允许 Home Assistant 修改受支持的显示和声音设置。",
+                    "phone_fingerprint": "使用独立验证的证书指纹。证书变更后需重新配置。",
+                    "username": "GXV34xx 默认使用 gmiadmin（管理员级 API 访问），其他话机默认使用受限 user。不会自动回退到管理员账户。"
+                }
             }
         }
     },
@@ -363,6 +441,60 @@
                 }
             },
             "name": "唤醒"
+        },
+        "ucm_dial_extension": {
+            "name": "拨打内部分机",
+            "description": "连接两个已注册的内部分机。",
+            "fields": {
+                "device_id": {
+                    "name": "UCM PBX",
+                    "description": "Grandstream UCM 设备。"
+                },
+                "caller": {
+                    "name": "主叫分机",
+                    "description": "主叫分机"
+                },
+                "callee": {
+                    "name": "被叫分机",
+                    "description": "被叫分机"
+                }
+            }
+        },
+        "ucm_transfer_call": {
+            "name": "转移本地呼叫",
+            "description": "转移本地分机的唯一已连接通道。",
+            "fields": {
+                "device_id": {
+                    "name": "UCM PBX",
+                    "description": "Grandstream UCM 设备。"
+                },
+                "source_extension": {
+                    "name": "源分机",
+                    "description": "源分机"
+                },
+                "destination_extension": {
+                    "name": "目标分机",
+                    "description": "目标分机"
+                }
+            }
+        },
+        "ucm_multicast_page": {
+            "name": "开始组播寻呼",
+            "description": "从本地分机启动现有的组播寻呼组。",
+            "fields": {
+                "device_id": {
+                    "name": "UCM PBX",
+                    "description": "Grandstream UCM 设备。"
+                },
+                "caller": {
+                    "name": "主叫分机",
+                    "description": "主叫分机"
+                },
+                "paging_group": {
+                    "name": "组播寻呼组",
+                    "description": "组播寻呼组"
+                }
+            }
         }
     }
 }

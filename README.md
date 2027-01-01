@@ -3,7 +3,7 @@
 [English](README.md) | [简体中文](README_zh.md)
 
 A powerful Home Assistant custom integration that provides comprehensive support for Grandstream devices,
-including GDS series door access devices and GNS series NAS devices. This integration enables local control
+including GDS series door access devices, GNS series NAS devices, and UCM630x IP PBXs. This integration enables local control
 and monitoring of your Grandstream devices directly through Home Assistant.
 
 ## Key Features
@@ -12,12 +12,14 @@ and monitoring of your Grandstream devices directly through Home Assistant.
 
 - **GDS372X/GDS373X/GSC356X**: Real-time status monitoring, call status detection, device control, door lock functionality
 - **GNS5004E/GNS5004R**: Storage monitoring, system performance monitoring, temperature detection, device control
+- **UCM630x IP PBX**: Local HTTPS extension/trunk monitoring, optional SNMPv3 system diagnostics, experimental live events, optional local call actions ([configuration guide](docs/ucm.md))
 
 ### Monitoring Metrics
 
 - **GDS/GSC Devices**: Phone status, available accounts, call status, ringing status
 - **GNS Devices**: CPU usage, memory usage, storage pool status, disk health status, network traffic,
   temperature monitoring
+- **UCM Devices**: Firmware, uptime, registered extensions, call state, voicemail, SIP/analog trunk inventory, optional SNMPv3 resource usage and call counters
 
 ### Device Control
 
@@ -118,6 +120,20 @@ HA_CONFIG_DIR=/config ./install.sh
    - Password
    - Optional: Custom port
 
+### UCM630x IP PBX Configuration
+
+1. Enable **HTTPS API Settings (New)** on the PBX and create a dedicated API
+   account with only the permissions needed for monitoring.
+2. In Home Assistant, add Grandstream Home manually and select **UCM**. Enter
+   the PBX address, HTTPS API port (default 8089), username and password.
+3. Once basic monitoring is confirmed, use Reconfigure to add optional
+   read-only SNMPv3 diagnostics. Experimental live events and local call
+   services remain disabled unless explicitly selected.
+
+See the [UCM setup and monitoring guide](docs/ucm.md) for permissions, supported
+entities, troubleshooting, privacy, and rollback instructions, and the
+[validation matrix](docs/ucm-tests.md) for live-tested and pending features.
+
 ### Automatic Discovery (Zeroconf)
 
 The integration supports automatic discovery functionality:
@@ -133,7 +149,7 @@ If automatic discovery doesn't work properly, you can manually configure devices
 2. Search for "Grandstream Home Integration"
 3. In the configuration interface, select "Manual Configuration"
 4. Enter the following information:
-   - **Device Type**: Select GDS or GNS
+   - **Device Type**: Select GDS, GSC, GNS or UCM
    - **Device IP Address**: Device's IP address on the local network
 5. Click "Submit" to proceed with the next configuration step
 
@@ -240,3 +256,7 @@ See the [CHANGELOG.md](CHANGELOG.md) for a detailed history of changes.
 ## License
 
 Please see the [LICENSE](LICENSE) file for details.
+
+## Experimental unified handset beta
+
+See [handset setup, compatibility, and network requirements](docs/handsets.md).
